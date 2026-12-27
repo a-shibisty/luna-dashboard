@@ -73,6 +73,9 @@ func Web(app *fullstack.App, au *auth.Auth, keeper *sessions.Keeper) {
 		r.Post("/developers/{developer}/admin", ad.SetAdmin)
 		r.Post("/developers/{developer}/signout", ad.SignOut)
 		r.Post("/developers/{developer}/delete", ad.DeleteDeveloper)
+		// "Sign in as": a code for the app's window, and the window's end.
+		r.Post("/developers/{developer}/enter", ad.Enter)
+		r.Post("/entries/{entry}/end", ad.Leave)
 		r.Get("/projects", ad.Projects)
 		r.Get("/projects/{app}", ad.Project)
 		r.Get("/projects/{app}/usage", ad.Usage)
@@ -83,8 +86,9 @@ func Web(app *fullstack.App, au *auth.Auth, keeper *sessions.Keeper) {
 		r.Post("/projects/{app}/users/{user}/delete", ad.DeleteUser)
 		r.Get("/audit", ad.Audit)
 	}, ad.Bearer())
+	app.Router.Post("/admin/enter", ad.Entrance(au), au.Throttle(30, time.Minute)).Name("admin.enter")
 	app.Router.Group("/", func(r *web.Router) {
-		r.Use(keeper.Renew(), au.Web(), au.CSRF())
+		r.Use(keeper.Renew(), au.Web(), au.CSRF(), ad.Entered(au))
 		// The public site: the landing page, the guides, the terms, the
 		// privacy policy. The address says the language: "/…" is always
 		// English, "/ru/…" Russian, "/ua/…" Ukrainian.

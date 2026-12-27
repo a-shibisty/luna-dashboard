@@ -345,3 +345,96 @@ func TestAdminPageInRussian(t *testing.T) {
 	makeAdmin(t, app, "dev@example.com")
 	c.Get("/admin/authorize?"+q.Encode()).AssertOK().AssertSee("просит доступ к управлению этим дашбордом", "Разрешить")
 }
+
+// TestAdminSignsInAsADeveloper: the code from the app opens the
+// developer's dashboard once, without what is the developer's own, and
+// only while the administrator may have it.
+func TestAdminSignsInAsADeveloper(t *testing.T) {
+	app := newApp(t)
+	dev := developer(t, apptest.New(t, app), "ann@example.com")
+	project := createApp(t, dev, "Ann's shop")
+	root := developer(t, apptest.New(t, app), "root@example.com")
+	other := developer(t, apptest.New(t, app), "root2@example.com")
+	_ = other
+	makeAdmin(t, app, "root@example.com")
+	makeAdmin(t, app, "root2@example.com")
+	api, _ := signInAdmin(t, app, root)
+	idOf := func(email string) string {
+		return fmt.Sprint(jsonID(t, api.GetJSON("/admin/v1/developers?q="+url.QueryEscape(email)), "items.0.id"))
+	}
+	ann := idOf("ann@example.com")
+	enter := func() (string, string) {
+		t.Helper()
+		r := api.PostJSON("/admin/v1/developers/"+ann+"/enter", nil).AssertOK().AssertHeader("Cache-Control", "no-store").
+			AssertJSONPath("developer.email", "ann@example.com").AssertJSONPath("expires_in", float64(3600))
+		code, _ := r.JSONPath("code")
+		id, _ := r.JSONPath("id")
+		return code.(string), id.(string)
+	}
+	window := func(code string) *apptest.Client {
+		t.Helper()
+		w := apptest.New(t, app)
+		w.WithoutCSRF().Post("/admin/enter", url.Values{"code": {code}}).AssertStatus(303).AssertRedirect("/pages")
+		return w
+	}
+
+	// Not yourself, nobody without the right.
+	api.PostJSON("/admin/v1/developers/"+idOf("root@example.com")+"/enter", nil).AssertStatus(409)
+	dev.PostJSON("/admin/v1/developers/"+ann+"/enter", nil).AssertUnauthorized()
+
+	code, entry := enter()
+	w := window(code)
+	apptest.New(t, app).WithoutCSRF().Post("/admin/enter", url.Values{"code": {code}}).AssertForbidden() // once
+	apptest.New(t, app).WithoutCSRF().Post("/admin/enter", url.Values{"code": {"x"}}).AssertForbidden()
+	w.Get("/apps").AssertOK().AssertSee("shop", "You are in the account of ann@example.com as the administrator root@example.com")
+	dev.Get("/apps").AssertOK().AssertDontSee("You are in the account")
+
+	// The developer's work can be done…
+	w.Post("/apps/"+project, url.Values{"name": {"Renamed"}}).AssertRedirect()
+	dev.Get("/apps").AssertSee("Renamed")
+	// …but not what outlives the session or is the developer's own.
+	key := url.Values{"name": {"k"}, "kind": {"server"}, "scopes": {"auth:login"}}
+	w.Post("/apps/"+project+"/keys", key).AssertForbidden()
+	w.Post("/apps/"+project+"/delete", nil).AssertForbidden()
+	w.Post("/settings/profile", url.Values{"name": {"X"}, "email": {"x@example.com"}}).AssertForbidden()
+	w.Get("/vault").AssertForbidden().AssertSee("Not available to an administrator")
+	w.Get("/apps/" + project + "/vault/x").AssertForbidden()
+	_, challenge := pkce("k")
+	w.Get("/studio/authorize?" + authorizeQuery(challenge, studioRedirect).Encode()).AssertForbidden()
+	w.Get("/admin/authorize?" + adminQuery(challenge, adminRedirect).Encode()).AssertForbidden()
+	w.Get("/settings").AssertOK()
+
+	// It is not one of the developer's sessions, and it is in the audit log.
+	api.GetJSON("/admin/v1/developers/"+ann).AssertJSONPath("access.sessions", float64(1))
+	api.GetJSON("/admin/v1/audit").AssertJSONPath("items.0.action", "developer.enter").AssertJSONPath("items.0.target", "ann@example.com")
+
+	// Another administrator's account opens too, but gives no way to their
+	// right: no consent page, no admin token, no admin API.
+	r2 := api.PostJSON("/admin/v1/developers/"+idOf("root2@example.com")+"/enter", nil).AssertOK()
+	code2, _ := r2.JSONPath("code")
+	w2 := window(code2.(string))
+	w2.Get("/apps").AssertOK().AssertSee("You are in the account of root2@example.com as the administrator root@example.com")
+	aq := adminQuery(challenge, adminRedirect)
+	w2.Get("/admin/authorize?" + aq.Encode()).AssertForbidden()
+	aq.Set("decision", "allow")
+	w2.Post("/admin/authorize", aq).AssertForbidden()
+	w2.GetJSON("/admin/v1/me").AssertUnauthorized()
+	api.GetJSON("/admin/v1/audit").AssertJSONPath("items.0.target", "root2@example.com").AssertJSONPath("items.0.detail.administrator", true)
+
+	// The window was closed: another app's token cannot end it, this one's does.
+	api2, _ := signInAdmin(t, app, other)
+	api2.PostJSON("/admin/v1/entries/"+entry+"/end", nil).AssertNoContent()
+	w.Get("/apps").AssertOK()
+	api.PostJSON("/admin/v1/entries/"+entry+"/end", nil).AssertNoContent()
+	w.Get("/apps").AssertRedirect()
+
+	// The app signs out: its windows are signed out, and an unused code is worth nothing.
+	code, _ = enter()
+	w = window(code)
+	w.Get("/apps").AssertOK()
+	code, _ = enter()
+	api.PostJSON("/admin/revoke", nil).AssertNoContent()
+	w.Get("/apps").AssertRedirect("/login")
+	apptest.New(t, app).WithoutCSRF().Post("/admin/enter", url.Values{"code": {code}}).AssertForbidden()
+	dev.Get("/apps").AssertOK()
+}

@@ -429,7 +429,7 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 		(SELECT count(*) FROM users WHERE created_at > $3),
 		(SELECT count(*) FROM applications WHERE created_at > $2),
 		(SELECT count(*) FROM applications WHERE created_at > $3),
-		(SELECT count(*) FROM passport_sessions WHERE expires_at > $4),
+		(SELECT count(*) FROM passport_sessions WHERE expires_at > $4 AND identity::jsonb->>'provider' = 'local'),
 		(SELECT count(*) FROM studio_tokens WHERE revoked_at IS NULL AND expires_at > $4)`,
 		now.Add(-24*time.Hour), now.AddDate(0, 0, -7), now.AddDate(0, 0, -30), now).Scan(
 		&o.Developers, &o.Blocked, &o.Admins, &o.Projects, &o.EmptyAccounts, &o.ActiveKeys, &o.KeysUsed24h, &o.ProjectsActive7d,

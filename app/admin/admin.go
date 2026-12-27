@@ -76,6 +76,9 @@ type Config struct {
 	TTL time.Duration `env:"DASHBOARD_ADMIN_TTL" default:"168h"`
 	// A code must be exchanged within this.
 	CodeTTL time.Duration `env:"DASHBOARD_ADMIN_CODE_TTL" default:"1m"`
+	// An administrator's session in a developer's account ("Sign in as")
+	// lives this long; it is not renewed.
+	EnterTTL time.Duration `env:"DASHBOARD_ADMIN_ENTER_TTL" default:"1h"`
 }
 
 // Service is in the container (Provider).
@@ -84,8 +87,9 @@ type Service struct {
 	cfg Config
 	now func() time.Time
 
-	mu    sync.Mutex
-	codes map[string]grant // by the hash of the code; one process (one dashboard replica)
+	mu      sync.Mutex
+	codes   map[string]grant      // by the hash of the code; one process (one dashboard replica)
+	entries map[string]entryGrant // the same, for "Sign in as" (enter.go)
 }
 
 type grant struct {
@@ -119,7 +123,10 @@ func New(app *fullstack.App, cfg Config) *Service {
 	if cfg.CodeTTL <= 0 {
 		cfg.CodeTTL = time.Minute
 	}
-	return &Service{app: app, cfg: cfg, now: time.Now, codes: map[string]grant{}}
+	if cfg.EnterTTL <= 0 {
+		cfg.EnterTTL = time.Hour
+	}
+	return &Service{app: app, cfg: cfg, now: time.Now, codes: map[string]grant{}, entries: map[string]entryGrant{}}
 }
 
 // TTL is how long a token lives after its last use.

@@ -1,5 +1,5 @@
 {
-  "studio": "0.5.0",
+  "studio": "0.6.0",
   "load": {
     "scripts": [
       "grapes.min.js",
@@ -28,7 +28,9 @@
       "grapesjs-pages.js",
       "grapesjs-storage.js",
       "grapesjs-forms.js",
-      "grapesjs-darkreader.js"
+      "grapesjs-darkreader.js",
+      "grapesjs-accessibility.js",
+      "grapesjs-co2.js"
     ],
     "styles": [
       "grapes.min.css",
@@ -103,6 +105,13 @@
       "sha256": "c98fa40d409c1630f1471438c1b2fa59e1087e7251c74b49c2af75f42c3bf049"
     },
     {
+      "file": "grapesjs-accessibility.js",
+      "package": "grapesjs-accessibility",
+      "version": "0.1.0",
+      "source": "npm grapesjs-accessibility dist/grapesjs-accessibility.umd.js",
+      "sha256": "8d7b21e75dfb63ccbbcd15e6de9e17865b26e81712a246eaa556e8158deb96cf"
+    },
+    {
       "file": "grapesjs-blocks-basic.js",
       "package": "grapesjs-blocks-basic",
       "version": "1.0.2",
@@ -115,6 +124,13 @@
       "version": "0.11.0",
       "source": "npm grapesjs-cloud-assets dist/grapesjs-cloud-assets.umd.js",
       "sha256": "95b116300aa9a6a8172781ed555fb201035926af853bfd11ff89f353c9f2393e"
+    },
+    {
+      "file": "grapesjs-co2.js",
+      "package": "grapesjs-co2",
+      "version": "0.1.0",
+      "source": "npm grapesjs-co2 dist/grapesjs-co2.umd.js",
+      "sha256": "7e554f511510ac31c0e6f1d303517d8e73ea36f78bf72be097ce039e0670664f"
     },
     {
       "file": "grapesjs-component-countdown.js",
@@ -169,7 +185,7 @@
       "file": "grapesjs-locale-ru.js",
       "package": "grapesjs",
       "version": "0.23.9",
-      "source": "npm grapesjs locale/ru.js; locale/ru.js wrapped for a \u003cscript\u003e tag",
+      "source": "npm grapesjs locale/ru.js; locale/ru.js wrapped for a <script> tag",
       "sha256": "0d90514ed9ad201f6fe783b0aad4ae0494aca05739794eb08518e5fa91006fe3"
     },
     {
@@ -182,9 +198,9 @@
     {
       "file": "grapesjs-pages.js",
       "package": "grapesjs-site-pages",
-      "version": "2.16.0",
+      "version": "2.17.0",
       "source": "npm grapesjs-site-pages dist/grapesjs-pages.umd.js",
-      "sha256": "fffa802f7696e0ea12b9f05a7e4c346295b16c639da0a4fe1cb9495eb63e94ff"
+      "sha256": "f0a130ee210b34027798777754f7edf5139adf40da02e3acf4416dd15225ac39"
     },
     {
       "file": "grapesjs-parser-postcss.js",
@@ -224,9 +240,9 @@
     {
       "file": "grapesjs-scripts.js",
       "package": "grapesjs-blueprints",
-      "version": "0.5.0",
+      "version": "0.7.0",
       "source": "npm grapesjs-blueprints dist/grapesjs-scripts.umd.js; blueprintsjs bundled in",
-      "sha256": "ebe3e7177075be0032889c361f5e38419cc391973f30318de5263dcccfd77229"
+      "sha256": "e3622f7d7ba4ef845df3bfeabf6e494ec066bc4c8fe8f445ff928ef928ab54bf"
     },
     {
       "file": "grapesjs-sidebar-tools.js",
@@ -315,16 +331,16 @@
     {
       "file": "luna-editor.js",
       "package": "luna-studio",
-      "version": "0.5.0",
-      "source": "npm luna-studio dist/editor/luna-editor.js: Luna's setup of the plugins",
-      "sha256": "f300524773c64ebf497c17ac1b32b09fa012ffb28b42139adb4c06724f3cee1c"
+      "version": "0.6.0",
+      "source": "ours: luna-studio (src/editor), npm run build:editor",
+      "sha256": "4382a5cc69d927a4ce06f9062c95e5e897e004ae1b23424d5b40ea7edf96167c"
     },
     {
       "file": "luna-theme.css",
       "package": "luna-theme",
       "version": "1.0.0",
       "source": "ours: Luna's theme for GrapesJS (light and dark, after MUI)",
-      "sha256": "3d7f3a9434826ae768b1e8cd48c2d9f0e464d8569311b1630a67ea9fe3b3f41d"
+      "sha256": "2c3db15a25442d3746d9b550d10241fea24500f525de8b6448ceb78975fa37ab"
     },
     {
       "file": "microsoft-callback.html",

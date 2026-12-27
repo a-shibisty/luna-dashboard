@@ -46,6 +46,8 @@ All JSON, `Authorization: Bearer lat_…`, `Cache-Control: no-store`. Errors are
 | `POST /developers/{id}/admin` | `{"admin": true\|false}` |
 | `POST /developers/{id}/signout` | ends sessions, refresh tokens, studio and admin tokens |
 | `POST /developers/{id}/delete` | `{"confirm": the email}`; with its projects and keys |
+| `POST /developers/{id}/enter` | "Sign in as": `{id, code, expires_in, developer}`; see below |
+| `POST /entries/{id}/end` | ends that session (the window was closed) |
 | `GET /projects` | `?q, owner, sort=created\|name\|owner\|keys\|last_used, dir, page, per_page` |
 | `GET /projects/{app}` | the project, its owner, its keys (hint, scopes, origins, networks; never a secret or a hash) |
 | `GET /projects/{app}/usage` | what it holds in luna-auth, luna-pages, luna-files, luna-forms; each part says `connected` and may carry `error` |
@@ -55,6 +57,21 @@ All JSON, `Authorization: Bearer lat_…`, `Cache-Control: no-store`. Errors are
 | `GET /projects/{app}/users/{user}` | the user and the project's data about them |
 | `POST /projects/{app}/users/{user}/delete` | `{"confirm": the email}` |
 | `GET /audit` | what administrators changed: `?q, page, per_page` |
+
+### Sign in as a developer
+
+`POST /developers/{id}/enter` gives a one-use code (a minute). The app's window
+sends it as a form, `POST /admin/enter` with `code`, and gets a session cookie of
+the developer's account for `DASHBOARD_ADMIN_ENTER_TTL` (default `1h`), without a
+refresh token. The start is written to the audit log (`developer.enter`), every
+change made in the session to the dashboard's log with both emails, and the pages
+say who is in the account.
+
+Any account but the administrator's own, another administrator's too. In the session
+these are refused (403): the vault, the profile and the password, new and
+regenerated API keys, deleting a project, signing luna-studio or Luna Admin in.
+It ends at once when the admin token is revoked or the administrator loses the
+right. The developer's last login does not change.
 
 An administrator cannot block, delete or change the right of their own
 account, and cannot block or delete another administrator (the right is taken

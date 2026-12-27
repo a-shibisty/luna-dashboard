@@ -33,7 +33,7 @@
   {{template "brand" .}}
   {{template "topbar" .}}
   {{template "sidebar" .}}
-  <main id="main">{{block "content" .}}{{end}}</main>
+  <main id="main">{{if .EnteredBy}}<p class="alert info" role="status">{{.L.T "You are in the account of %s as the administrator %s. Your changes are real." .Me.Email .EnteredBy}}</p>{{end}}{{block "content" .}}{{end}}</main>
   {{template "project-dialog" .}}
   {{template "consent" .}}
   {{template "script" .}}

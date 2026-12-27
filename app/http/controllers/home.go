@@ -35,7 +35,7 @@ func page(app *fullstack.App, c *web.Ctx, extra map[string]any) map[string]any {
 	// cookie banner (luna_consent). Never on the vault's pages: a tag
 	// manager can load any script, and a script there could read revealed
 	// secrets.
-	if cfg := site.FromEnv(app.Config.URL); (cfg.AnalyticsID != "" || cfg.TagManagerID != "") && !vaultPath(c.R.URL.Path) {
+	if cfg := site.FromEnv(app.Config.URL); (cfg.AnalyticsID != "" || cfg.TagManagerID != "") && !vaultPath(c.R.URL.Path) && enteredBy(c.Context()) == "" {
 		data["Tracking"] = true
 		data["Analytics"] = cfg.AnalyticsID
 		data["TagManager"] = cfg.TagManagerID
@@ -48,6 +48,7 @@ func page(app *fullstack.App, c *web.Ctx, extra map[string]any) map[string]any {
 		data["User"] = u
 		data["Me"] = u
 		data["Initials"] = initials(u.Name, u.Email)
+		data["EnteredBy"] = enteredBy(c.Context())
 		shell(app, c, l, data)
 	}
 	for k, v := range extra {
