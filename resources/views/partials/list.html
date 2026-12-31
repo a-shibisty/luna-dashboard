@@ -2,6 +2,7 @@
 
 {{define "list-problems"}}
 {{with .Notice}}<p class="alert info" role="status">{{.}}</p>{{end}}
+{{with .Failed}}<p class="alert" role="alert">{{.}}</p>{{end}}
 {{range .Problems}}<p class="alert" role="alert"><strong>{{.Project}}:</strong> {{.Message}}</p>{{end}}
 {{with .More}}<p class="alert info">{{$.L.T "Only the latest %d rows of a project are shown here; open the project to see the rest:" 200}} {{join . ", "}}.</p>{{end}}
 {{end}}
@@ -26,7 +27,7 @@
 {{define "select"}}<select name="{{.name}}" aria-label="{{.label}}">{{range .options}}<option value="{{.Value}}" {{if .Selected}}selected{{end}}>{{.Title}}</option>{{end}}</select>{{end}}
 
 {{define "list-head"}}
-<thead><tr>{{range .Cols}}<th class="{{.Class}}" {{if .On}}aria-sort="{{if .Desc}}descending{{else}}ascending{{end}}"{{end}}>{{if .URL}}<a class="sort{{if .On}} on{{end}}{{if .Desc}} desc{{end}}" href="{{.URL}}">{{.Title}}{{icon "arrow_upward"}}</a>{{else}}{{.Title}}{{end}}</th>{{end}}</tr></thead>
+<thead><tr>{{range .Cols}}<th class="{{.Class}}" {{if .On}}aria-sort="{{if .Desc}}descending{{else}}ascending{{end}}"{{end}}>{{if eq .Class "check"}}<input type="checkbox" data-check-all autocomplete="off" title="{{$.L.T "Select every row on this page"}}" aria-label="{{$.L.T "Select every row on this page"}}">{{end}}{{if .URL}}<a class="sort{{if .On}} on{{end}}{{if .Desc}} desc{{end}}" href="{{.URL}}">{{.Title}}{{icon "arrow_upward"}}</a>{{else}}{{.Title}}{{end}}</th>{{end}}</tr></thead>
 {{end}}
 
 {{define "list-pager"}}
@@ -38,6 +39,21 @@
 </div>
 {{end}}{{end}}
 {{end}}
+
+{{/* The group actions: a bar that shows while rows are ticked (its script is in
+     layouts/app.html). It asks first: ask, then design when a ticked page
+     holds a design, sent when ticked forms have submissions. */}}
+{{define "bulk"}}
+<form class="bulk" id="bulk" method="post" action="{{.action}}" hidden data-ask="{{.ask}}" data-design="{{.root.L.T "These pages hold their template's design, so the design and every entry shown with it go too: %s."}}" data-sent="{{.root.L.T "Everything sent through these forms goes too (submissions: %d)."}}">
+  {{.root.CSRFField}}<input type="hidden" name="back" value="{{.root.Back}}">
+  <span role="status" data-selected="{{.root.L.T "Selected on this page: %d"}}"></span>
+  <button class="danger">{{icon "delete"}}{{.root.L.T "Delete selected"}}</button>
+  <button type="button" class="text" data-uncheck>{{.root.L.T "Clear the selection"}}</button>
+</form>
+{{end}}
+
+{{/* A row's checkbox for the group actions; key is app/id. */}}
+{{define "row-check"}}<td class="check"><input type="checkbox" form="bulk" name="item" value="{{.key}}" autocomplete="off" {{if index .root.FailedRows .key}}checked{{end}} {{if .design}}data-design="{{.name}}"{{end}} {{with .sent}}data-sent="{{.}}"{{end}} aria-label="{{.root.L.T "Select %s" .name}}"></td>{{end}}
 
 {{/* A row's delete button: it asks first, then comes back to the list as it was. */}}
 {{define "row-delete"}}<form method="post" action="{{.action}}" class="inline" onsubmit="return confirm(this.dataset.ask)" data-ask="{{.ask}}">{{.root.CSRFField}}<input type="hidden" name="back" value="{{.root.Back}}"><button class="icon-btn small danger" title="{{.root.L.T "Delete"}}" aria-label="{{.root.L.T "Delete"}}">{{icon "delete"}}</button></form>{{end}}

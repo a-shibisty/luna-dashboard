@@ -503,18 +503,24 @@ func (h Pages) DeleteEntry(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
-	// A data record's page goes, and its data with it.
-	rec, err := cl.Page(c.Context(), a.PublicID, e.ID)
-	switch {
-	case err == nil && rec.DataOf != nil:
-		err = cl.DeletePage(c.Context(), a.PublicID, e.ID)
-	case err == nil || errors.Is(err, pagesapi.ErrNotFound):
-		err = cl.DeleteEntry(c.Context(), a.PublicID, e.ID, e.Version)
-	}
+	err = deleteEntry(c.Context(), cl, a.PublicID, e)
 	if err != nil && !errors.Is(err, pagesapi.ErrNotFound) {
 		return h.unavailable(c, a, err)
 	}
 	return c.Redirect(http.StatusSeeOther, afterDelete(c, "/pages", "/pages?project="+a.PublicID))
+}
+
+// deleteEntry deletes an entry: a data record's page goes, and its data
+// with it.
+func deleteEntry(ctx context.Context, cl *pagesapi.Client, app string, e pagesapi.Entry) error {
+	rec, err := cl.Page(ctx, app, e.ID)
+	switch {
+	case err == nil && rec.DataOf != nil:
+		return cl.DeletePage(ctx, app, e.ID)
+	case err == nil || errors.Is(err, pagesapi.ErrNotFound):
+		return cl.DeleteEntry(ctx, app, e.ID, e.Version)
+	}
+	return err
 }
 
 // pagesErrors turns luna-pages' 422 into form errors: "field.price" is the

@@ -20,6 +20,7 @@ type fakeForms struct {
 	forms map[string]map[string]any // id → form
 	subs  map[string][]map[string]any
 	calls []fakeCall
+	stuck string // the form that cannot be deleted (500)
 }
 
 func newFakeForms(t *testing.T) *fakeForms {
@@ -84,6 +85,10 @@ func (f *fakeForms) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("ETag", `"`+jsonNum(v)+`"`)
 			send(map[bool]int{true: 200, false: 201}[had], body)
 		case http.MethodDelete:
+			if id == f.stuck {
+				send(500, map[string]any{"error": "Server error."})
+				return
+			}
 			delete(f.forms, id)
 			w.WriteHeader(204)
 		default:

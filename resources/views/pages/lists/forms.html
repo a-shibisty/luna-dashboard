@@ -8,11 +8,13 @@
 <div class="data">
   {{template "list-filters-open" .}}
   {{template "list-filters-close" .}}
+  {{template "bulk" (dict "root" $ "action" "/forms/delete" "ask" (.L.T "Delete the selected forms (%d)? This cannot be undone. Pages that still have them will no longer be able to send them."))}}
   <div class="table-wrap"><table class="forms" data-search>
     {{template "list-head" .}}
     <tbody>
     {{range .Rows}}
     <tr>
+      {{template "row-check" (dict "root" $ "key" (printf "%s/%s" .Project.PublicID .ID) "name" .Name "sent" .Submissions)}}
       <td class="name"><a href="/apps/{{.Project.PublicID}}/submissions/{{.ID}}">{{.Name}}</a></td>
       <td class="muted">{{.FieldNames}}</td>
       <td>{{if .Submissions}}{{.Submissions}}{{else}}<span class="muted">0</span>{{end}}</td>

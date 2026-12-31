@@ -112,6 +112,10 @@ func Web(app *fullstack.App, au *auth.Auth, keeper *sessions.Keeper) {
 		r.Get("/pages", ls.Pages, au.Require()).Name("pages")
 		r.Get("/templates", ls.Templates, au.Require()).Name("templates")
 		r.Get("/forms", ls.Forms, au.Require()).Name("forms")
+		// The ticked rows of a list, deleted together.
+		r.Post("/pages/delete", ls.DeletePages, au.Require())
+		r.Post("/forms/delete", ls.DeleteForms, au.Require())
+		r.Post("/files/delete", ls.DeleteFiles, au.Require())
 		r.Get("/submissions", controllers.OldSubmissions, au.Require()).Name("submissions")
 		r.Get("/files", ls.Files, au.Require()).Name("files")
 		r.Get("/users", ls.Users, au.Require()).Name("users")

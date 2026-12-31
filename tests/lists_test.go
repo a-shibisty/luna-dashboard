@@ -163,7 +163,7 @@ func TestDeleteFromTheLists(t *testing.T) {
 	}}
 	rec := "/apps/" + shop + "/pages/entries/rec/delete"
 	c.Get("/pages?q=hel").AssertOK().AssertSee(`action="`+rec+`"`, "Delete the page Hello with its data?", `name="back" value="/pages?q=hel"`).
-		AssertDontSee("Deleted.", "the design and every entry")
+		AssertDontSee("Deleted.", "It holds")
 	c.Get("/pages?q=blog").AssertSee("Delete the page Blog? It holds", "the design and every entry")
 	c.WithoutCSRF().Post(rec, back("/pages")).AssertForbidden()
 	other.Post(rec, back("/pages")).AssertNotFound()
@@ -210,6 +210,81 @@ func TestDeleteFromTheLists(t *testing.T) {
 		t.Fatalf("asked %+v", last)
 	}
 	c.Get("/forms?done=deleted").AssertOK().AssertSee("Deleted.", "No forms yet")
+}
+
+// The ticked rows of a list are deleted together.
+func TestDeleteTicked(t *testing.T) {
+	fp, ff, fm := newFakePages(t), newFakeFiles(t), newFakeForms(t)
+	app := newApp(t)
+	c := developer(t, apptest.New(t, app), "ann@example.com")
+	other := developer(t, apptest.New(t, app), "bob@example.com")
+	shop, blog, theirs := createApp(t, c, "Shop"), createApp(t, c, "Blog"), createApp(t, other, "Theirs")
+	tick := func(back string, items ...string) url.Values { return url.Values{"back": {back}, "item": items} }
+
+	// Pages; a row ticked twice counts once, one that is gone already is no
+	// failure.
+	fp.templates["t1"] = map[string]any{"id": "t1", "name": "Article", "fields": []any{}, "version": 1, "updated_at": "2026-11-11T10:00:00Z"}
+	fp.entries["own"] = map[string]any{"id": "own", "template_id": "t1", "name": "Main", "slug": "/main", "status": "draft", "version": 1}
+	fp.entries["rec"] = map[string]any{"id": "rec", "template_id": "t1", "name": "Hello", "slug": "/main/hello", "status": "draft", "version": 1}
+	fp.pages = map[string][]map[string]any{shop: {
+		{"id": "own", "name": "Main", "slug": "/main", "status": "draft", "updated_at": "2026-11-11T10:00:00Z"},
+		{"id": "rec", "name": "Hello", "slug": "/main/hello", "data_of": "own", "status": "draft", "updated_at": "2026-11-11T10:00:00Z"},
+	}}
+	c.Get("/pages?project="+shop).AssertOK().AssertSee(`action="/pages/delete"`, "data-check-all", `name="item" value="`+shop+`/rec"`, `data-design="Main"`).
+		AssertDontSee(`data-design="Hello"`)
+	c.WithoutCSRF().Post("/pages/delete", tick("/pages", shop+"/rec")).AssertForbidden()
+	other.Post("/pages/delete", tick("/pages", shop+"/rec")).AssertNotFound()
+	if len(fp.entries) != 2 {
+		t.Fatal("deleted without the right to")
+	}
+	c.Post("/pages/delete", tick("/pages?q=main", shop+"/own", shop+"/rec", shop+"/rec", shop+"/gone")).
+		AssertRedirect("/pages?count=3&done=deleted&q=main")
+	if len(fp.entries) != 0 {
+		t.Fatalf("left: %v", fp.entries)
+	}
+
+	// Files.
+	for _, id := range []string{"f1", "f2", "f3"} {
+		ff.files[id] = map[string]any{"id": id, "folder_id": nil, "name": id + ".txt", "mime": "text/plain", "size": 10, "visibility": "private",
+			"status": "ready", "version": 1, "updated_at": "2026-11-12T10:00:00Z"}
+	}
+	c.Get("/files").AssertOK().AssertSee(`action="/files/delete"`, `value="`+shop+`/f1"`)
+	// A row of someone else's project: nothing of the group is deleted.
+	c.Post("/files/delete", tick("/files", shop+"/f1", theirs+"/f2")).AssertNotFound()
+	c.Post("/files/delete", tick("/files", "f1")).AssertNotFound()
+	many := make([]string, 26)
+	for i := range many {
+		many[i] = shop + "/x" + string(rune('a'+i))
+	}
+	c.Post("/files/delete", tick("/files", many...)).AssertStatus(http.StatusBadRequest)
+	if len(ff.files) != 3 {
+		t.Fatalf("left: %v", ff.files)
+	}
+	c.Post("/files/delete", tick("https://evil.example/files", shop+"/f1", shop+"/f2")).AssertRedirect("/files?count=2&done=deleted")
+	if len(ff.files) != 1 || ff.files["f3"] == nil {
+		t.Fatalf("left: %v", ff.files)
+	}
+	c.Post("/files/delete", tick("/files")).AssertRedirect("/files")
+
+	// Forms, of two projects; the one that cannot be deleted is named and
+	// stays ticked, the others go.
+	for _, id := range []string{"contact", "news", "order"} {
+		fm.forms[id] = map[string]any{"id": id, "name": "Form " + id, "version": 1.0, "fields": []any{}}
+	}
+	fm.subs["contact"] = []map[string]any{{"id": "s1", "form_id": "contact", "created_at": "2026-11-19T12:00:00Z", "data": map[string]any{}, "meta": map[string]any{}}}
+	fm.stuck = "news"
+	c.Get("/forms").AssertOK().AssertSee(`action="/forms/delete"`, `data-sent="1"`)
+	r := c.Post("/forms/delete", tick("/forms?project="+shop, shop+"/contact", shop+"/news", blog+"/order")).AssertRedirect()
+	loc := r.Header().Get("Location")
+	want := "/forms?" + url.Values{"count": {"2"}, "done": {"deleted"}, "failed": {shop + "/news"}, "project": {shop}}.Encode()
+	if loc != want {
+		t.Fatalf("redirect to %q, want %q", loc, want)
+	}
+	if len(fm.forms) != 1 || fm.forms["news"] == nil {
+		t.Fatalf("left: %v", fm.forms)
+	}
+	c.Get(loc).AssertOK().AssertSee("Deleted: 2.", "Could not delete: Form news.", " checked ", `href="/forms?project=`+shop+`&amp;sort=name"`)
+	c.Get("/forms").AssertDontSee("Could not delete", " checked ")
 }
 
 func TestUsersList(t *testing.T) {

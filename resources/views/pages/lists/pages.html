@@ -11,11 +11,13 @@
   {{template "select" (dict "name" "template" "label" (.L.T "Template") "options" .TemplateOptions)}}
   {{template "select" (dict "name" "status" "label" (.L.T "Status") "options" .StatusOptions)}}
   {{template "list-filters-close" .}}
+  {{template "bulk" (dict "root" $ "action" "/pages/delete" "ask" (.L.T "Delete the selected pages (%d) with their data? This cannot be undone."))}}
   <div class="table-wrap"><table data-search>
     {{template "list-head" .}}
     <tbody>
     {{range .Rows}}
     <tr>
+      {{template "row-check" (dict "root" $ "key" (printf "%s/%s" .Project.PublicID .ID) "name" .Name "design" .Design)}}
       <td class="name"><a href="/apps/{{.Project.PublicID}}/pages/entries/{{.ID}}">{{.Name}}</a></td>
       <td>{{.Template}}</td>
       <td><code>{{pagePath .Slug}}</code></td>

@@ -141,7 +141,8 @@ func SelectProject(c *web.Ctx) error {
 		vals := strings.Split(q, "&")
 		kept := vals[:0]
 		for _, v := range vals {
-			if !strings.HasPrefix(v, "project=") && !strings.HasPrefix(v, "page=") && !strings.HasPrefix(v, "done=") {
+			if !strings.HasPrefix(v, "project=") && !strings.HasPrefix(v, "page=") &&
+				!strings.HasPrefix(v, "done=") && !strings.HasPrefix(v, "count=") && !strings.HasPrefix(v, "failed=") {
 				kept = append(kept, v)
 			}
 		}

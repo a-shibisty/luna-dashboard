@@ -3,6 +3,37 @@ package locale
 // ru is the Russian catalogue: English text → Russian. Keys starting with
 // "field:" are field names as validation messages humanize them.
 var ru = map[string]string{
+	// The group actions of the lists.
+	"Select every row on this page": "Выбрать все строки на этой странице",
+
+	"Select %s": "Выбрать «%s»",
+
+	"Selected on this page: %d": "Выбрано на этой странице: %d",
+
+	"Delete selected": "Удалить выбранное",
+
+	"Clear the selection": "Снять выбор",
+
+	"Delete the selected files (%d)? Pages that show them will lose them. This cannot be undone.": "Удалить выбранные файлы (%d)? Страницы, которые их показывают, их потеряют. Это нельзя отменить.",
+
+	"Delete the selected forms (%d)? This cannot be undone. Pages that still have them will no longer be able to send them.": "Удалить выбранные формы (%d)? Это нельзя отменить. Если формы ещё стоят на страницах, отправить их будет нельзя.",
+
+	"Delete the selected pages (%d) with their data? This cannot be undone.": "Удалить выбранные страницы (%d) вместе с их данными? Это нельзя отменить.",
+
+	"These pages hold their template's design, so the design and every entry shown with it go too: %s.": "На этих страницах держится дизайн шаблона, поэтому удалятся и дизайн, и все записи, которые его показывают: %s.",
+
+	"Everything sent through these forms goes too (submissions: %d).": "Удалится и всё, что через эти формы отправили, вместе с файлами (заявок: %d).",
+
+	"Deleted: %d.": "Удалено: %d.",
+
+	"Could not delete: %s. Try again in a moment.": "Не удалось удалить: %s. Попробуйте чуть позже.",
+
+	"Could not delete: %d. Try again in a moment.": "Не удалось удалить: %d. Попробуйте чуть позже.",
+
+	" and %d more": " и ещё %d",
+
+	"Too many rows at once.": "Слишком много строк за один раз.",
+
 	// The delete buttons of the lists.
 	"Delete the form %s with everything sent through it (submissions: %d) and the files? This cannot be undone. A page that still has the form will no longer be able to send it.": "Удалить форму «%s» вместе со всем, что через неё отправили (заявок: %d), и с файлами? Это нельзя отменить. Если форма ещё стоит на странице, отправить её будет нельзя.",
 	"Delete the page %s? It holds the template's design: the design and every entry shown with it go too. This cannot be undone.":                                                  "Удалить страницу «%s»? На ней держится дизайн шаблона: вместе с ней удалятся дизайн и все записи, которые его показывают. Это нельзя отменить.",
