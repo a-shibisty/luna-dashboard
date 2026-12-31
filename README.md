@@ -66,31 +66,18 @@ errors are translated by pattern (`The {field} field is required.`), field names
 Ukrainian, so `app/locale/grapesjs_uk.json` goes in the editor's config), translated block labels
 and button tooltips; plugins without a locale stay English.
 
-## The public site
+## The public pages
 
-`/` is the landing page (a signed-in developer gets *Open the dashboard* instead of the sign-up),
-with its own frame (`partials/site.html`): a header, a footer, the cookie banner.
+This is a fork: it has no landing page and no guides, so that search engines find no mirror of the
+original. `/` goes to `/login`, or to `/pages` for a signed-in developer.
 
-**Languages in the address**: the public pages without a prefix are always English, whatever the
-cookie or the browser says; `/ru/…` is Russian and `/ua/…` Ukrainian (`lang="uk"` in the HTML),
-for `/`, `/docs`, `/docs/{slug}`, `/terms` and `/privacy` (`/ru` redirects to `/ru/`). Each page
-links its other languages (`hreflang`, with `x-default` on the English one), the canonical
-address keeps the prefix, the sitemap lists every language with its alternates, and links inside
-the guides stay in the reader's language. The language switch on these pages goes to the same
-page in the other language. A new language is a `locale.Lang` with a prefix in `locale.All`, a
-catalogue, and `resources/content/<code>/`.
-
-- **Guides** (`/docs`, `/docs/{slug}`, and `/docs/{slug}.md` as Markdown) are Markdown files in
-  `resources/content/<lang>/docs/NN-slug.md` with a `title:` / `description:` header; a guide
-  without a copy in the language shows the English one. `app/site` renders the Markdown subset they use
-  (headings with ids, lists, tables, fenced code, notes, links) and fills `{{dashboard}}`,
-  `{{auth}}`, `{{pages}}`, `{{files}}`, `{{forms}}`, `{{operator}}`, `{{email}}`, `{{updated}}`.
+- **Search engines**: every answer carries `X-Robots-Tag: noindex, nofollow`. `/robots.txt` closes only
+  the pages behind the sign-in, since a crawler has to open a page to see that header. There is
+  no `/sitemap.xml` and no `/llms.txt`.
 - **Terms** (`/terms`) and **privacy policy** (`/privacy`, `/policy` redirects) are
   `resources/content/<lang>/legal/*.md`; `LEGAL_OPERATOR`, `LEGAL_EMAIL` and `LEGAL_UPDATED`
-  fill them in.
-- **For crawlers and models**: `/robots.txt` (the site allowed, the dashboard's own pages not),
-  `/sitemap.xml`, `/llms.txt` (llmstxt.org: what Luna is, the guides as Markdown links) and
-  `/llms-full.txt` (every guide in one file); `/llm.txt` and `/llm-full.txt` redirect.
+  fill them in. Their address says the language: without a prefix English, `/ru/…` Russian,
+  `/ua/…` Ukrainian. They have their own frame (`partials/site.html`), and the sign-in pages link them.
 - **Google Analytics**: with `GOOGLE_ANALYTICS_ID` (`G-…`) every page shows a cookie banner; the
   GA4 tag loads only after *Accept* (`luna_consent=granted`, a year). *Decline* keeps it off and
   removes `_ga` cookies; *Cookie settings* in the footer asks again. `GOOGLE_TAG_MANAGER_ID`

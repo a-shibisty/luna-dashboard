@@ -42,6 +42,7 @@
 <body class="guest">
   {{template "guestbar" .}}
   <main id="main">{{block "content" .}}{{end}}</main>
+  <p class="muted" style="text-align:center"><a href="{{lp .Lang "/terms"}}">{{.L.T "Terms of service"}}</a> · <a href="{{lp .Lang "/privacy"}}">{{.L.T "Privacy policy"}}</a></p>
   {{template "consent" .}}
   {{template "script" .}}
 </body>

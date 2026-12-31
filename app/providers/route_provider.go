@@ -39,7 +39,7 @@ func (RouteProvider) Boot(app *fullstack.App) error {
 	}
 	app.Router.SetRenderer(v)
 	app.Router.OnError(controllers.Errors(app))
-	app.Router.Use(web.SecureHeaders(false))
+	app.Router.Use(web.SecureHeaders(false), controllers.NoIndex)
 	au, err := fullstack.Make[*auth.Auth](app)
 	if err != nil {
 		return err

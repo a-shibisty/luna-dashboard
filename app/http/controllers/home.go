@@ -156,11 +156,17 @@ func Prefs(c *web.Ctx) error {
 	return c.Redirect(http.StatusSeeOther, back)
 }
 
-// Home serves the public pages.
+// Home serves / and /dashboard.
 type Home struct{ App *fullstack.App }
 
-// Index is the home page: the public site's landing page.
-func (h Home) Index(c *web.Ctx) error { return Site{h.App}.Landing(c) }
+// Index is / : the fork has no landing page, so developers go to their
+// pages and everyone else to the sign-in.
+func (h Home) Index(c *web.Ctx) error {
+	if _, ok := auth.User(c); ok {
+		return h.Dashboard(c)
+	}
+	return c.Redirect(0, "/login")
+}
 
 // Dashboard is where logged-in developers land: the pages of their sites.
 func (h Home) Dashboard(c *web.Ctx) error { return c.Redirect(0, "/pages") }

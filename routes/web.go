@@ -29,13 +29,7 @@ func Web(app *fullstack.App, au *auth.Auth, keeper *sessions.Keeper) {
 	ls := controllers.Lists{App: app, Keeper: keeper}
 	site := controllers.Site{App: app}
 	vt := controllers.Vault{App: app}
-	// For crawlers and language models: public, no session.
 	app.Router.Get("/robots.txt", site.Robots).Name("robots")
-	app.Router.Get("/sitemap.xml", site.Sitemap).Name("sitemap")
-	app.Router.Get("/llms.txt", site.LLMs).Name("llms")
-	app.Router.Get("/llms-full.txt", site.LLMsFull).Name("llms.full")
-	app.Router.Get("/llm.txt", controllers.Redirect("/llms.txt"))
-	app.Router.Get("/llm-full.txt", controllers.Redirect("/llms-full.txt"))
 	ad := controllers.Admin{App: app}
 	// The page editor's bundle: public, cached by hash.
 	app.Router.Get("/assets/editor/{file}", controllers.EditorAsset).Name("assets.editor")
@@ -89,12 +83,11 @@ func Web(app *fullstack.App, au *auth.Auth, keeper *sessions.Keeper) {
 	app.Router.Post("/admin/enter", ad.Entrance(au), au.Throttle(30, time.Minute)).Name("admin.enter")
 	app.Router.Group("/", func(r *web.Router) {
 		r.Use(keeper.Renew(), au.Web(), au.CSRF(), ad.Entered(au))
-		// The public site: the landing page, the guides, the terms, the
-		// privacy policy. The address says the language: "/…" is always
-		// English, "/ru/…" Russian, "/ua/…" Ukrainian.
-		r.Get("/", controllers.In(locale.EN, home.Index)).Name("home")
-		r.Get("/docs", controllers.In(locale.EN, site.Docs)).Name("docs")
-		r.Get("/docs/{slug}", controllers.In(locale.EN, site.Doc)).Name("docs.show")
+		// No landing page and no guides in the fork: / leads to the sign-in
+		// or the dashboard. The terms and the privacy policy stay; their
+		// address says the language: "/…" is always English, "/ru/…"
+		// Russian, "/ua/…" Ukrainian.
+		r.Get("/", home.Index).Name("home")
 		r.Get("/terms", controllers.In(locale.EN, site.Legal("terms"))).Name("terms")
 		r.Get("/privacy", controllers.In(locale.EN, site.Legal("privacy"))).Name("privacy")
 		r.Get("/policy", controllers.Redirect("/privacy"))
@@ -103,10 +96,6 @@ func Web(app *fullstack.App, au *auth.Auth, keeper *sessions.Keeper) {
 			if p == "" {
 				continue
 			}
-			r.Get(p, controllers.Redirect(p+"/"))
-			r.Get(p+"/", controllers.In(l, home.Index))
-			r.Get(p+"/docs", controllers.In(l, site.Docs))
-			r.Get(p+"/docs/{slug}", controllers.In(l, site.Doc))
 			r.Get(p+"/terms", controllers.In(l, site.Legal("terms")))
 			r.Get(p+"/privacy", controllers.In(l, site.Legal("privacy")))
 			r.Get(p+"/policy", controllers.Redirect(p+"/privacy"))

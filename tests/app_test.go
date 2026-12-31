@@ -46,7 +46,7 @@ func newApp(t *testing.T) *fullstack.App {
 
 func TestHome(t *testing.T) {
 	c := apptest.New(t, newApp(t))
-	c.Get("/").AssertOK().AssertSee("Your site, your users and your data", "Log in")
+	c.Get("/").AssertRedirect("/login")
 	c.Get("/dashboard").AssertRedirect("/login?redirect=%2Fdashboard")
 	c.GetJSON("/healthz").AssertOK().AssertJSONPath("status", "ok")
 }

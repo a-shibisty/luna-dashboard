@@ -1,4 +1,4 @@
-{{/* The public site's frame (landing, guides, legal pages), the cookie
+{{/* The legal pages' frame, the cookie
    banner, Google Analytics and Google Tag Manager, loaded only after the
    visitor agrees (and never on the vault's pages: page() leaves Tracking out). */}}
 
@@ -61,12 +61,7 @@
 {{define "sitebar"}}
 <header class="sitebar">
   <div class="wrap">
-    <a class="logo" href="{{lp .Lang "/"}}" aria-label="Luna">{{icon "moon"}}<span class="label">Luna</span></a>
-    <nav class="sitenav" aria-label="{{.L.T "Site"}}">
-      <a href="{{lp .Lang "/#features"}}"{{if eq .Path "/"}} class="here"{{end}}>{{.L.T "Features"}}</a>
-      <a href="{{lp .Lang "/docs"}}"{{if hasPrefix .Path "/docs"}} class="here" aria-current="page"{{end}}>{{.L.T "Docs"}}</a>
-      <a href="{{lp .Lang "/docs/luna-studio"}}">Luna Studio</a>
-    </nav>
+    <a class="logo" href="/" aria-label="Luna">{{icon "moon"}}<span class="label">Luna</span></a>
     <span class="spacer"></span>
     {{template "lang-menu" .}}
     {{template "theme-toggle" .}}
@@ -84,22 +79,9 @@
 <footer class="sitefooter">
   <div class="wrap">
     <div class="foot-brand">
-      <a class="logo" href="{{lp .Lang "/"}}">{{icon "moon"}}<span class="label">Luna</span></a>
+      <a class="logo" href="/">{{icon "moon"}}<span class="label">Luna</span></a>
       <p class="muted">{{.L.T "A backend for websites and apps."}}</p>
     </div>
-    <nav aria-label="{{.L.T "Product"}}">
-      <h3>{{.L.T "Product"}}</h3>
-      <a href="{{lp .Lang "/#features"}}">{{.L.T "Features"}}</a>
-      <a href="{{lp .Lang "/docs"}}">{{.L.T "Docs"}}</a>
-      <a href="{{lp .Lang "/docs/getting-started"}}">{{.L.T "Getting started"}}</a>
-      <a href="{{lp .Lang "/docs/luna-studio"}}">Luna Studio</a>
-    </nav>
-    <nav aria-label="{{.L.T "Developers"}}">
-      <h3>{{.L.T "Developers"}}</h3>
-      <a href="{{lp .Lang "/docs/projects-and-keys"}}">{{.L.T "API keys"}}</a>
-      <a href="/llms.txt">llms.txt</a>
-      <a href="/llms-full.txt">llms-full.txt</a>
-    </nav>
     <nav aria-label="{{.L.T "Legal"}}">
       <h3>{{.L.T "Legal"}}</h3>
       <a href="{{lp .Lang "/terms"}}">{{.L.T "Terms of service"}}</a>
@@ -221,7 +203,7 @@
 
   /* Footer */
   .sitefooter { border-top: 1px solid var(--divider); background: var(--bg); padding: 48px 0 24px; font-size: .875rem; }
-  .sitefooter .wrap:first-child { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 32px; }
+  .sitefooter .wrap:first-child { display: grid; grid-template-columns: 2fr 1fr; gap: 32px; }
   .sitefooter h3 { font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); margin: 4px 0 12px; font-weight: 500; }
   .sitefooter nav a { display: block; color: var(--text-2); padding: 3px 0; }
   .sitefooter nav a:hover { color: var(--primary); }

@@ -17,12 +17,12 @@ var embedded embed.FS
 // Views is the embedded resources directory.
 var Views fs.FS = embedded
 
-// The public site's guides and legal pages (content/<lang>/docs, …/legal).
+// The legal pages (content/<lang>/legal).
 //
 //go:embed content
 var content embed.FS
 
-// Content holds content/ (the site's Markdown), embedded.
+// Content holds content/ (the legal pages' Markdown), embedded.
 var Content fs.FS = content
 
 // editor is the page editor's bundle (GrapesJS and its plugins, see
