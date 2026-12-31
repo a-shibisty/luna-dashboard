@@ -22,7 +22,11 @@
       <td>{{template "status-chip" (dict "s" .Status "L" $.L)}}</td>
       <td>{{template "project-chip" .Project}}</td>
       <td class="muted">{{.UpdatedAt.Format "2006-01-02 15:04"}}</td>
-      <td class="actions"><a class="icon-btn small" href="/apps/{{.Project.PublicID}}/pages/entries/{{.ID}}" title="{{$.L.T "Edit"}}" aria-label="{{$.L.T "Edit"}}">{{icon "edit"}}</a></td>
+      <td class="actions"><span class="row-actions">
+        <a class="icon-btn small" href="/apps/{{.Project.PublicID}}/pages/entries/{{.ID}}" title="{{$.L.T "Edit"}}" aria-label="{{$.L.T "Edit"}}">{{icon "edit"}}</a>
+        {{if .Design}}{{template "row-delete" (dict "root" $ "action" (printf "/apps/%s/pages/entries/%s/delete" .Project.PublicID .ID) "ask" ($.L.T "Delete the page %s? It holds the template's design: the design and every entry shown with it go too. This cannot be undone." .Name))}}
+        {{else}}{{template "row-delete" (dict "root" $ "action" (printf "/apps/%s/pages/entries/%s/delete" .Project.PublicID .ID) "ask" ($.L.T "Delete the page %s with its data? This cannot be undone." .Name))}}{{end}}
+      </span></td>
     </tr>
     {{end}}
     <tr class="none" {{if .Rows}}hidden{{end}}><td colspan="{{len .Cols}}">{{if or .Filtering .Rows}}{{.L.T "Nothing matches."}}{{else if .Templates}}{{.L.T "No entries yet."}}{{else}}{{.L.T "No templates yet: give a page a template in Templates (the Storage panel of the editor), then fill in its pages here."}}{{end}}</td></tr>

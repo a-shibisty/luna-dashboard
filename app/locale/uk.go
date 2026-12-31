@@ -3,6 +3,11 @@ package locale
 // uk is the Ukrainian catalogue: the English text as the key (as in ru),
 // "field:" are field names as validation messages humanize them.
 var uk = map[string]string{
+	// The delete buttons of the lists.
+	"Delete the form %s with everything sent through it (submissions: %d) and the files? This cannot be undone. A page that still has the form will no longer be able to send it.": "Видалити форму «%s» разом з усім, що через неї надіслали (заявок: %d), і з файлами? Це не можна скасувати. Якщо форма ще стоїть на сторінці, надіслати її буде неможливо.",
+	"Delete the page %s? It holds the template's design: the design and every entry shown with it go too. This cannot be undone.":                                                  "Видалити сторінку «%s»? На ній тримається дизайн шаблону: разом із нею видаляться дизайн і всі записи, які його показують. Це не можна скасувати.",
+	"Delete the page %s with its data? This cannot be undone.": "Видалити сторінку «%s» разом з її даними? Це не можна скасувати.",
+
 	"%s of %s used": "зайнято %s із %s",
 	"%s saved by storing equal contents once": "%s заощаджено: однаковий вміст зберігається один раз",
 	"(30 days on this device)":                "(30 днів на цьому пристрої)",

@@ -3,6 +3,11 @@ package locale
 // ru is the Russian catalogue: English text → Russian. Keys starting with
 // "field:" are field names as validation messages humanize them.
 var ru = map[string]string{
+	// The delete buttons of the lists.
+	"Delete the form %s with everything sent through it (submissions: %d) and the files? This cannot be undone. A page that still has the form will no longer be able to send it.": "Удалить форму «%s» вместе со всем, что через неё отправили (заявок: %d), и с файлами? Это нельзя отменить. Если форма ещё стоит на странице, отправить её будет нельзя.",
+	"Delete the page %s? It holds the template's design: the design and every entry shown with it go too. This cannot be undone.":                                                  "Удалить страницу «%s»? На ней держится дизайн шаблона: вместе с ней удалятся дизайн и все записи, которые его показывают. Это нельзя отменить.",
+	"Delete the page %s with its data? This cannot be undone.": "Удалить страницу «%s» вместе с её данными? Это нельзя отменить.",
+
 	// Layout, navigation, preferences
 	"Applications":     "Проекты",
 	"Log in":           "Войти",

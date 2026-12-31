@@ -28,6 +28,7 @@
       <td class="actions"><span class="row-actions">
         <a class="icon-btn small" href="/apps/{{.Project.PublicID}}/files/file/{{.ID}}/open" target="_blank" rel="noopener" title="{{$.L.T "Open"}}" aria-label="{{$.L.T "Open"}}">{{icon "open_in_new"}}</a>
         <a class="icon-btn small" href="/apps/{{.Project.PublicID}}/files/file/{{.ID}}" title="{{$.L.T "Edit"}}" aria-label="{{$.L.T "Edit"}}">{{icon "edit"}}</a>
+        {{template "row-delete" (dict "root" $ "action" (printf "/apps/%s/files/file/%s/delete" .Project.PublicID .ID) "ask" ($.L.T "Delete %s? Pages that show it will lose it." .Name))}}
       </span></td>
     </tr>
     {{end}}

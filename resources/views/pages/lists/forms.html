@@ -21,6 +21,7 @@
       <td class="actions"><span class="row-actions">
         {{if .Submissions}}<a class="icon-btn small" href="/apps/{{.Project.PublicID}}/submissions/{{.ID}}/export" download title="{{$.L.T "Download CSV"}}" aria-label="{{$.L.T "Download CSV"}}">{{icon "download"}}</a>{{end}}
         <a class="icon-btn small" href="/apps/{{.Project.PublicID}}/pages" title="{{$.L.T "Edit in the editor"}}" aria-label="{{$.L.T "Edit in the editor"}}">{{icon "edit"}}</a>
+        {{template "row-delete" (dict "root" $ "action" (printf "/apps/%s/submissions/%s/delete" .Project.PublicID .ID) "ask" ($.L.T "Delete the form %s with everything sent through it (submissions: %d) and the files? This cannot be undone. A page that still has the form will no longer be able to send it." .Name .Submissions))}}
       </span></td>
     </tr>
     {{end}}

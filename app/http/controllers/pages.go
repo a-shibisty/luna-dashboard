@@ -514,7 +514,7 @@ func (h Pages) DeleteEntry(c *web.Ctx) error {
 	if err != nil && !errors.Is(err, pagesapi.ErrNotFound) {
 		return h.unavailable(c, a, err)
 	}
-	return c.Redirect(http.StatusSeeOther, "/pages?project="+a.PublicID)
+	return c.Redirect(http.StatusSeeOther, afterDelete(c, "/pages", "/pages?project="+a.PublicID))
 }
 
 // pagesErrors turns luna-pages' 422 into form errors: "field.price" is the

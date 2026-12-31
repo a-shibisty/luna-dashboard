@@ -172,6 +172,7 @@ func (ls *list) url(set map[string]string) string {
 			v.Set(k, val)
 		}
 	}
+	v.Del("done") // said once
 	if s := v.Encode(); s != "" {
 		return ls.c.R.URL.Path + "?" + s
 	}
@@ -276,7 +277,7 @@ func (ls *list) options(current string, pairs ...string) []Option {
 func (ls *list) filtering() bool {
 	for k, v := range ls.c.R.URL.Query() {
 		switch k {
-		case "sort", "dir", "page", "project", "saved":
+		case "sort", "dir", "page", "project", "saved", "done":
 		default:
 			if len(v) > 0 && v[0] != "" {
 				return true
@@ -292,11 +293,28 @@ func (ls *list) data(extra map[string]any) map[string]any {
 		"Q": ls.q, "Problems": ls.problems, "More": ls.more, "Filtered": ls.project,
 		"ProjectOptions": ls.projectOptions(), "Sort": ls.sort, "Desc": ls.desc,
 		"ResetURL": ls.c.R.URL.Path, "Single": len(ls.all) == 1, "Filtering": ls.filtering(),
+		"Notice": map[bool]string{true: "Deleted."}[ls.c.Query("done") == "deleted"],
 	}
 	for k, v := range extra {
 		d[k] = v
 	}
 	return d
+}
+
+// afterDelete is where deleting a row goes: back to the list it was deleted
+// from (the form's back: the list's own address with its filters and page),
+// else to fallback, for the item's own page.
+func afterDelete(c *web.Ctx, list, fallback string) string {
+	path, query, _ := strings.Cut(c.R.PostFormValue("back"), "?")
+	if path != list {
+		return fallback
+	}
+	v, err := url.ParseQuery(query)
+	if err != nil {
+		return fallback
+	}
+	v.Set("done", "deleted")
+	return list + "?" + v.Encode()
 }
 
 func byString(a, b string) int  { return cmp.Compare(strings.ToLower(a), strings.ToLower(b)) }
@@ -384,6 +402,9 @@ type EntryRow struct {
 	pagesapi.Entry
 	Template string
 	Project  models.Application
+	// Design: the entry is the page with the design itself, not a data
+	// record; deleting it takes the design and its records too.
+	Design bool
 }
 
 // TemplateChoice is a template a new entry can use.
@@ -463,7 +484,8 @@ func (h Lists) Pages(c *web.Ctx) error {
 			if !ls.matches(e.Name, e.Slug, name, a.Name) {
 				continue
 			}
-			rows = append(rows, EntryRow{e, name, a})
+			p, ok := byID[e.ID]
+			rows = append(rows, EntryRow{e, name, a, ok && p.DataOf == nil})
 		}
 		return nil
 	})

@@ -494,7 +494,7 @@ func (h Files) Update(c *web.Ctx) error {
 	return c.Redirect(http.StatusSeeOther, fileURL(a, f.ID)+"?done=saved")
 }
 
-// Delete deletes a file and goes back to its folder.
+// Delete deletes a file and goes back to its folder (or to the list).
 func (h Files) Delete(c *web.Ctx) error {
 	cl, a, err := h.current(c)
 	if err != nil {
@@ -515,7 +515,7 @@ func (h Files) Delete(c *web.Ctx) error {
 	if f.FolderID != nil {
 		folder = *f.FolderID
 	}
-	return c.Redirect(http.StatusSeeOther, back(a, folder, "deleted"))
+	return c.Redirect(http.StatusSeeOther, afterDelete(c, "/files", back(a, folder, "deleted")))
 }
 
 // Replace uploads a new content for a file through the dashboard (the

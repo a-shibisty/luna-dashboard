@@ -144,6 +144,74 @@ func TestFilesList(t *testing.T) {
 	before(t, r, "notes.txt", "deep.png")
 }
 
+// A row's delete button removes it and comes back to the list as it was.
+func TestDeleteFromTheLists(t *testing.T) {
+	fp, ff, fm := newFakePages(t), newFakeFiles(t), newFakeForms(t)
+	app := newApp(t)
+	c := developer(t, apptest.New(t, app), "ann@example.com")
+	other := developer(t, apptest.New(t, app), "bob@example.com")
+	shop := createApp(t, c, "Shop")
+	back := func(list string) url.Values { return url.Values{"back": {list}} }
+
+	// Pages: a data record, and the page that holds the design.
+	fp.templates["t1"] = map[string]any{"id": "t1", "name": "Article", "fields": []any{}, "version": 1, "updated_at": "2026-11-11T10:00:00Z"}
+	fp.entries["own"] = map[string]any{"id": "own", "template_id": "t1", "name": "Blog", "slug": "/blog", "status": "draft", "version": 1}
+	fp.entries["rec"] = map[string]any{"id": "rec", "template_id": "t1", "name": "Hello", "slug": "/blog/hello", "status": "draft", "version": 1}
+	fp.pages = map[string][]map[string]any{shop: {
+		{"id": "own", "name": "Blog", "slug": "/blog", "status": "draft", "updated_at": "2026-11-11T10:00:00Z"},
+		{"id": "rec", "name": "Hello", "slug": "/blog/hello", "data_of": "own", "status": "draft", "updated_at": "2026-11-11T10:00:00Z"},
+	}}
+	rec := "/apps/" + shop + "/pages/entries/rec/delete"
+	c.Get("/pages?q=hel").AssertOK().AssertSee(`action="`+rec+`"`, "Delete the page Hello with its data?", `name="back" value="/pages?q=hel"`).
+		AssertDontSee("Deleted.", "the design and every entry")
+	c.Get("/pages?q=blog").AssertSee("Delete the page Blog? It holds", "the design and every entry")
+	c.WithoutCSRF().Post(rec, back("/pages")).AssertForbidden()
+	other.Post(rec, back("/pages")).AssertNotFound()
+	if fp.entries["rec"] == nil {
+		t.Fatal("deleted without the right to")
+	}
+	c.Post(rec, back("/pages?q=hel&page=2")).AssertRedirect("/pages?done=deleted&page=2&q=hel")
+	if fp.entries["rec"] != nil || fp.entries["own"] == nil {
+		t.Fatalf("left: %v", fp.entries)
+	}
+	// The notice is said once: the list's links do not repeat it.
+	c.Get("/pages?done=deleted").AssertOK().AssertSee("Deleted.", `href="/pages?sort=name"`)
+
+	// Files.
+	for _, id := range []string{"f1", "f2"} {
+		ff.files[id] = map[string]any{"id": id, "folder_id": nil, "name": id + ".txt", "mime": "text/plain", "size": 10, "visibility": "private",
+			"status": "ready", "version": 1, "updated_at": "2026-11-12T10:00:00Z"}
+	}
+	file := "/apps/" + shop + "/files/file/"
+	c.Get("/files").AssertOK().AssertSee(`action="`+file+`f1/delete"`, "Delete f1.txt?")
+	other.Post(file+"f1/delete", back("/files")).AssertNotFound()
+	c.Post(file+"f1/delete", back("/files?type=other")).AssertRedirect("/files?done=deleted&type=other")
+	// Only the list's own address is gone back to.
+	c.Post(file+"f2/delete", back("https://evil.example/files")).AssertRedirect("/apps/" + shop + "/files?done=deleted")
+	if len(ff.files) != 0 {
+		t.Fatalf("left: %v", ff.files)
+	}
+
+	// Forms: with what was sent through them.
+	fm.forms["contact"] = map[string]any{"id": "contact", "name": "Contact us", "version": 1.0, "fields": []any{}}
+	fm.subs["contact"] = []map[string]any{{"id": "s1", "form_id": "contact", "created_at": "2026-11-19T12:00:00Z", "data": map[string]any{}, "meta": map[string]any{}}}
+	form := "/apps/" + shop + "/submissions/contact/delete"
+	c.Get("/forms").AssertOK().AssertSee(`action="`+form+`"`, "Delete the form Contact us", "submissions: 1")
+	c.WithoutCSRF().Post(form, back("/forms")).AssertForbidden()
+	other.Post(form, back("/forms")).AssertNotFound()
+	if fm.forms["contact"] == nil {
+		t.Fatal("deleted without the right to")
+	}
+	c.Post(form, back("/forms")).AssertRedirect("/forms?done=deleted")
+	if fm.forms["contact"] != nil {
+		t.Fatal("the form stayed")
+	}
+	if last := fm.last(); last.Method != http.MethodDelete || last.Path != "/internal/v1/apps/"+shop+"/forms/contact" {
+		t.Fatalf("asked %+v", last)
+	}
+	c.Get("/forms?done=deleted").AssertOK().AssertSee("Deleted.", "No forms yet")
+}
+
 func TestUsersList(t *testing.T) {
 	newFakeAuth(t)
 	app := newApp(t)

@@ -207,6 +207,7 @@ func Web(app *fullstack.App, au *auth.Auth, keeper *sessions.Keeper) {
 			// api/ for the page editor's grapesjs-forms.
 			r.Get("/{app}/submissions/{form}", fm.Show).Name("apps.forms.show")
 			r.Get("/{app}/submissions/{form}/export", fm.Export).Name("apps.forms.export")
+			r.Post("/{app}/submissions/{form}/delete", fm.Delete)
 			r.Post("/{app}/submissions/{form}/{sub}/delete", fm.DeleteSubmission)
 			r.Any("/{app}/forms/api/{path...}", fm.API)
 

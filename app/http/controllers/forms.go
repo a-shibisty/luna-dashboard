@@ -206,6 +206,22 @@ func submissionsNotice(done string) string {
 	return ""
 }
 
+// Delete removes a form with its submissions and their files.
+func (h Forms) Delete(c *web.Ctx) error {
+	cl, a, err := h.current(c)
+	if err != nil {
+		return err
+	}
+	err = cl.DeleteForm(c.Context(), a.PublicID, c.Param("form"))
+	if errors.Is(err, formsapi.ErrNotFound) {
+		return web.ErrNotFound
+	}
+	if err != nil {
+		return h.unavailable(c, a, err)
+	}
+	return c.Redirect(http.StatusSeeOther, afterDelete(c, "/forms", "/forms?done=deleted&project="+a.PublicID))
+}
+
 // DeleteSubmission removes a submission (and its files).
 func (h Forms) DeleteSubmission(c *web.Ctx) error {
 	cl, a, err := h.current(c)

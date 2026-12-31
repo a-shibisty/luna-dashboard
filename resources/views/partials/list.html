@@ -1,6 +1,7 @@
 {{/* Pieces of the sections' tables (pages/lists/*). */}}
 
 {{define "list-problems"}}
+{{with .Notice}}<p class="alert info" role="status">{{.}}</p>{{end}}
 {{range .Problems}}<p class="alert" role="alert"><strong>{{.Project}}:</strong> {{.Message}}</p>{{end}}
 {{with .More}}<p class="alert info">{{$.L.T "Only the latest %d rows of a project are shown here; open the project to see the rest:" 200}} {{join . ", "}}.</p>{{end}}
 {{end}}
@@ -37,6 +38,9 @@
 </div>
 {{end}}{{end}}
 {{end}}
+
+{{/* A row's delete button: it asks first, then comes back to the list as it was. */}}
+{{define "row-delete"}}<form method="post" action="{{.action}}" class="inline" onsubmit="return confirm(this.dataset.ask)" data-ask="{{.ask}}">{{.root.CSRFField}}<input type="hidden" name="back" value="{{.root.Back}}"><button class="icon-btn small danger" title="{{.root.L.T "Delete"}}" aria-label="{{.root.L.T "Delete"}}">{{icon "delete"}}</button></form>{{end}}
 
 {{/* A project's chip in a row: it filters the table by the project. */}}
 {{define "project-chip"}}<a class="chip" href="?project={{.PublicID}}" title="{{.Name}}"><span class="dot">{{initial .Name}}</span>{{.Name}}</a>{{end}}
