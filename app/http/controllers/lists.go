@@ -84,9 +84,6 @@ type list struct {
 	mu       sync.Mutex
 	problems []Problem
 	more     []string // projects with more rows than perProject
-
-	failed      map[string]bool // rows a group action could not delete, app/id
-	failedNames []string
 }
 
 func (h Lists) open(c *web.Ctx, defSort string, defDesc bool) (*list, error) {
@@ -104,10 +101,6 @@ func (h Lists) open(c *web.Ctx, defSort string, defDesc bool) (*list, error) {
 	}
 	ls := &list{c: c, l: locale.Detect(c.R), all: all, q: strings.TrimSpace(c.Query("q")), sort: c.Query("sort"), page: 1}
 	ls.project = currentProject(c.R, all)
-	ls.failed = map[string]bool{}
-	for _, it := range c.R.URL.Query()["failed"] {
-		ls.failed[it] = true
-	}
 	if ls.project != nil {
 		ls.scope = []models.Application{*ls.project}
 	} else {
@@ -166,10 +159,6 @@ func serviceMessage(l *locale.Lang, err error) string {
 	return l.T("The service cannot be reached right now. Try again in a moment.")
 }
 
-// notices are the parameters that say what a deletion did; the list's own
-// links drop them, so it is said once.
-var notices = []string{"done", "count", "failed"}
-
 // url is the list's address with some parameters changed ("" drops one).
 func (ls *list) url(set map[string]string) string {
 	v := url.Values{}
@@ -182,9 +171,6 @@ func (ls *list) url(set map[string]string) string {
 		} else {
 			v.Set(k, val)
 		}
-	}
-	for _, k := range notices {
-		v.Del(k)
 	}
 	if s := v.Encode(); s != "" {
 		return ls.c.R.URL.Path + "?" + s
@@ -290,7 +276,7 @@ func (ls *list) options(current string, pairs ...string) []Option {
 func (ls *list) filtering() bool {
 	for k, v := range ls.c.R.URL.Query() {
 		switch k {
-		case "sort", "dir", "page", "project", "saved", "done", "count", "failed":
+		case "sort", "dir", "page", "project", "saved":
 		default:
 			if len(v) > 0 && v[0] != "" {
 				return true
@@ -306,41 +292,11 @@ func (ls *list) data(extra map[string]any) map[string]any {
 		"Q": ls.q, "Problems": ls.problems, "More": ls.more, "Filtered": ls.project,
 		"ProjectOptions": ls.projectOptions(), "Sort": ls.sort, "Desc": ls.desc,
 		"ResetURL": ls.c.R.URL.Path, "Single": len(ls.all) == 1, "Filtering": ls.filtering(),
-		"Notice": ls.deletedNotice(), "Failed": ls.failedNotice(), "FailedRows": ls.failed,
 	}
 	for k, v := range extra {
 		d[k] = v
 	}
 	return d
-}
-
-// afterDelete is where deleting a row goes: back to the list it was deleted
-// from (the form's back: the list's own address with its filters and page),
-// else to fallback, for the item's own page.
-func afterDelete(c *web.Ctx, list, fallback string) string {
-	v := backQuery(c, list)
-	if v == nil {
-		return fallback
-	}
-	v.Set("done", "deleted")
-	return list + "?" + v.Encode()
-}
-
-// backQuery is the query of the form's back without the notices, nil when
-// back is not the list's own address.
-func backQuery(c *web.Ctx, list string) url.Values {
-	path, query, _ := strings.Cut(c.R.PostFormValue("back"), "?")
-	if path != list {
-		return nil
-	}
-	v, err := url.ParseQuery(query)
-	if err != nil {
-		return nil
-	}
-	for _, k := range notices {
-		v.Del(k)
-	}
-	return v
 }
 
 func byString(a, b string) int  { return cmp.Compare(strings.ToLower(a), strings.ToLower(b)) }
@@ -428,9 +384,6 @@ type EntryRow struct {
 	pagesapi.Entry
 	Template string
 	Project  models.Application
-	// Design: the entry is the page with the design itself, not a data
-	// record; deleting it takes the design and its records too.
-	Design bool
 }
 
 // TemplateChoice is a template a new entry can use.
@@ -497,7 +450,6 @@ func (h Lists) Pages(c *web.Ctx) error {
 			choices = append(choices, TemplateChoice{a, t.ID, t.Name})
 		}
 		for _, e := range entries {
-			ls.noteFailed(a.PublicID, e.ID, e.Name)
 			name := names[e.TemplateID]
 			if name == "" {
 				name = e.TemplateID
@@ -511,8 +463,7 @@ func (h Lists) Pages(c *web.Ctx) error {
 			if !ls.matches(e.Name, e.Slug, name, a.Name) {
 				continue
 			}
-			p, ok := byID[e.ID]
-			rows = append(rows, EntryRow{e, name, a, ok && p.DataOf == nil})
+			rows = append(rows, EntryRow{e, name, a})
 		}
 		return nil
 	})
@@ -527,7 +478,7 @@ func (h Lists) Pages(c *web.Ctx) error {
 		"updated":  func(a, b EntryRow) int { return byTime(a.UpdatedAt, b.UpdatedAt) },
 	}, "updated")
 	shown, pager := paged(ls, rows)
-	cols := ls.cols([3]string{"", "", "check"}, [3]string{"name", "Name", "name"}, [3]string{"template", "Template", ""}, [3]string{"", "Address", ""},
+	cols := ls.cols([3]string{"name", "Name", "name"}, [3]string{"template", "Template", ""}, [3]string{"", "Address", ""},
 		[3]string{"status", "Status", ""}, [3]string{"project", "Project", ""}, [3]string{"updated", "Updated", ""}, [3]string{"", "", "actions"})
 	// The template filter: the names, once each.
 	tplOpts := []Option{{Value: "", Title: ls.l.T("Any template"), Selected: tpl == ""}}
@@ -579,7 +530,6 @@ func (h Lists) Files(c *web.Ctx) error {
 		ls.mu.Lock()
 		defer ls.mu.Unlock()
 		for _, f := range p.Data {
-			ls.noteFailed(a.PublicID, f.ID, f.Name)
 			if vis != "" && f.Visibility != vis {
 				continue
 			}
@@ -601,7 +551,7 @@ func (h Lists) Files(c *web.Ctx) error {
 		"updated": func(a, b FileRow) int { return byTime(a.UpdatedAt, b.UpdatedAt) },
 	}, "updated")
 	shown, pager := paged(ls, rows)
-	cols := ls.cols([3]string{"", "", "check"}, [3]string{"", "", "thumb"}, [3]string{"name", "Name", "name"}, [3]string{"type", "Type", ""}, [3]string{"size", "Size", ""},
+	cols := ls.cols([3]string{"", "", "thumb"}, [3]string{"name", "Name", "name"}, [3]string{"type", "Type", ""}, [3]string{"size", "Size", ""},
 		[3]string{"", "Access", ""}, [3]string{"project", "Project", ""}, [3]string{"updated", "Updated", ""}, [3]string{"", "", "actions"})
 	return c.HTML(http.StatusOK, "pages/lists/files", page(h.App, c, ls.data(map[string]any{
 		"Rows": shown, "Cols": cols, "Pager": pager,

@@ -202,38 +202,6 @@
     col.setAttribute('aria-expanded', String(!mini));
     doc.cookie = 'luna_sidebar=' + (mini ? 'mini' : 'full') + ';path=/;max-age=31536000;samesite=lax';
   });
-  // Group actions: ticked rows show the bar (form.bulk) with their count; the
-  // header's box ticks the rows shown on this page. Hidden rows are never ticked.
-  var bulk = doc.querySelector('form.bulk'), syncBulk = function () {};
-  if (bulk) {
-    var boxes = Array.prototype.slice.call(doc.querySelectorAll('input[name=item][form=bulk]'));
-    var every = doc.querySelector('[data-check-all]'), go = bulk.querySelector('button.danger'), says = bulk.querySelector('[data-selected]');
-    var shownBoxes = function () { return boxes.filter(function (b) { return !b.closest('tr').hidden; }); };
-    var ticked = function () { return boxes.filter(function (b) { return b.checked; }); };
-    syncBulk = function () {
-      boxes.forEach(function (b) { if (b.closest('tr').hidden) b.checked = false; });
-      var n = ticked().length, all = shownBoxes().length;
-      bulk.hidden = n === 0;
-      says.textContent = says.dataset.selected.replace('%d', n);
-      every.checked = n > 0 && n === all;
-      every.indeterminate = n > 0 && n < all;
-      every.disabled = all === 0;
-    };
-    boxes.forEach(function (b) { b.addEventListener('change', syncBulk); });
-    every.addEventListener('change', function () { shownBoxes().forEach(function (b) { b.checked = every.checked; }); syncBulk(); });
-    bulk.querySelector('[data-uncheck]').addEventListener('click', function () { boxes.forEach(function (b) { b.checked = false; }); syncBulk(); });
-    bulk.addEventListener('submit', function (e) {
-      var on = ticked(), text = [bulk.dataset.ask.replace('%d', on.length)];
-      var designs = on.filter(function (b) { return b.dataset.design; }).map(function (b) { return b.dataset.design; });
-      var sent = on.reduce(function (n, b) { return n + Number(b.dataset.sent || 0); }, 0);
-      if (designs.length) text.push(bulk.dataset.design.replace('%s', function () { return designs.join(', '); }));
-      if (sent) text.push(bulk.dataset.sent.replace('%d', sent));
-      if (!on.length || !confirm(text.join('\n\n'))) { e.preventDefault(); return; }
-      go.disabled = true;
-    });
-    window.addEventListener('pageshow', function () { go.disabled = false; syncBulk(); });
-    syncBulk();
-  }
   // Live search: rows of the page's tables that do not match hide while typing;
   // Enter searches on the server (every page of the list).
   var live = doc.querySelector('input[data-live]');
@@ -251,7 +219,6 @@
         var none = t.querySelector('tr.none');
         if (none) none.hidden = shown !== 0;
       });
-      syncBulk();
     };
     live.addEventListener('input', filter);
   }

@@ -3,42 +3,6 @@ package locale
 // uk is the Ukrainian catalogue: the English text as the key (as in ru),
 // "field:" are field names as validation messages humanize them.
 var uk = map[string]string{
-	// The group actions of the lists.
-	"Select every row on this page": "Вибрати всі рядки на цій сторінці",
-
-	"Select %s": "Вибрати «%s»",
-
-	"Selected on this page: %d": "Вибрано на цій сторінці: %d",
-
-	"Delete selected": "Видалити вибране",
-
-	"Clear the selection": "Зняти вибір",
-
-	"Delete the selected files (%d)? Pages that show them will lose them. This cannot be undone.": "Видалити вибрані файли (%d)? Сторінки, які їх показують, їх втратять. Це не можна скасувати.",
-
-	"Delete the selected forms (%d)? This cannot be undone. Pages that still have them will no longer be able to send them.": "Видалити вибрані форми (%d)? Це не можна скасувати. Якщо форми ще стоять на сторінках, надіслати їх буде неможливо.",
-
-	"Delete the selected pages (%d) with their data? This cannot be undone.": "Видалити вибрані сторінки (%d) разом з їхніми даними? Це не можна скасувати.",
-
-	"These pages hold their template's design, so the design and every entry shown with it go too: %s.": "На цих сторінках тримається дизайн шаблону, тому видаляться і дизайн, і всі записи, які його показують: %s.",
-
-	"Everything sent through these forms goes too (submissions: %d).": "Видалиться й усе, що через ці форми надіслали, разом із файлами (заявок: %d).",
-
-	"Deleted: %d.": "Видалено: %d.",
-
-	"Could not delete: %s. Try again in a moment.": "Не вдалося видалити: %s. Спробуйте трохи згодом.",
-
-	"Could not delete: %d. Try again in a moment.": "Не вдалося видалити: %d. Спробуйте трохи згодом.",
-
-	" and %d more": " і ще %d",
-
-	"Too many rows at once.": "Забагато рядків за один раз.",
-
-	// The delete buttons of the lists.
-	"Delete the form %s with everything sent through it (submissions: %d) and the files? This cannot be undone. A page that still has the form will no longer be able to send it.": "Видалити форму «%s» разом з усім, що через неї надіслали (заявок: %d), і з файлами? Це не можна скасувати. Якщо форма ще стоїть на сторінці, надіслати її буде неможливо.",
-	"Delete the page %s? It holds the template's design: the design and every entry shown with it go too. This cannot be undone.":                                                  "Видалити сторінку «%s»? На ній тримається дизайн шаблону: разом із нею видаляться дизайн і всі записи, які його показують. Це не можна скасувати.",
-	"Delete the page %s with its data? This cannot be undone.": "Видалити сторінку «%s» разом з її даними? Це не можна скасувати.",
-
 	"%s of %s used": "зайнято %s із %s",
 	"%s saved by storing equal contents once": "%s заощаджено: однаковий вміст зберігається один раз",
 	"(30 days on this device)":                "(30 днів на цьому пристрої)",

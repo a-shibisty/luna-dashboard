@@ -114,7 +114,7 @@ func currentProject(r *http.Request, list []models.Application) *models.Applicat
 
 // SelectProject keeps the sidebar's project (?id=, "" for all) and goes
 // back (?back=, a local path; a list's ?project= is dropped so the choice
-// shows, and so is the notice of what was done).
+// shows).
 func SelectProject(c *web.Ctx) error {
 	id := c.Query("id")
 	if len(id) > 64 || strings.ContainsAny(id, ";,\r\n ") {
@@ -141,8 +141,7 @@ func SelectProject(c *web.Ctx) error {
 		vals := strings.Split(q, "&")
 		kept := vals[:0]
 		for _, v := range vals {
-			if !strings.HasPrefix(v, "project=") && !strings.HasPrefix(v, "page=") &&
-				!strings.HasPrefix(v, "done=") && !strings.HasPrefix(v, "count=") && !strings.HasPrefix(v, "failed=") {
+			if !strings.HasPrefix(v, "project=") && !strings.HasPrefix(v, "page=") {
 				kept = append(kept, v)
 			}
 		}

@@ -8,13 +8,11 @@
 <div class="data">
   {{template "list-filters-open" .}}
   {{template "list-filters-close" .}}
-  {{template "bulk" (dict "root" $ "action" "/forms/delete" "ask" (.L.T "Delete the selected forms (%d)? This cannot be undone. Pages that still have them will no longer be able to send them."))}}
   <div class="table-wrap"><table class="forms" data-search>
     {{template "list-head" .}}
     <tbody>
     {{range .Rows}}
     <tr>
-      {{template "row-check" (dict "root" $ "key" (printf "%s/%s" .Project.PublicID .ID) "name" .Name "sent" .Submissions)}}
       <td class="name"><a href="/apps/{{.Project.PublicID}}/submissions/{{.ID}}">{{.Name}}</a></td>
       <td class="muted">{{.FieldNames}}</td>
       <td>{{if .Submissions}}{{.Submissions}}{{else}}<span class="muted">0</span>{{end}}</td>
@@ -23,7 +21,6 @@
       <td class="actions"><span class="row-actions">
         {{if .Submissions}}<a class="icon-btn small" href="/apps/{{.Project.PublicID}}/submissions/{{.ID}}/export" download title="{{$.L.T "Download CSV"}}" aria-label="{{$.L.T "Download CSV"}}">{{icon "download"}}</a>{{end}}
         <a class="icon-btn small" href="/apps/{{.Project.PublicID}}/pages" title="{{$.L.T "Edit in the editor"}}" aria-label="{{$.L.T "Edit in the editor"}}">{{icon "edit"}}</a>
-        {{template "row-delete" (dict "root" $ "action" (printf "/apps/%s/submissions/%s/delete" .Project.PublicID .ID) "ask" ($.L.T "Delete the form %s with everything sent through it (submissions: %d) and the files? This cannot be undone. A page that still has the form will no longer be able to send it." .Name .Submissions))}}
       </span></td>
     </tr>
     {{end}}

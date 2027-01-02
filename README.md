@@ -100,15 +100,6 @@ original. `/` goes to `/login`, or to `/pages` for a signed-in developer.
   address, redirects here.
 - **Files**, **Users**, **Settings**.
 
-Pages, Forms and Files have a delete button in every row: it asks first and comes back to the list
-with its filters. Deleting the page that holds a template's design takes the design and its entries
-too (the question says so); deleting a form (`POST /apps/{app}/submissions/{form}/delete`) takes its
-submissions and their files.
-
-The same rows have checkboxes, with one in the header for every row on the page (25 at most; never
-the rows of other pages). `POST /pages/delete`, `/forms/delete` and `/files/delete` delete the ticked
-rows (`item=<app>/<id>`) one by one; the list then says how many went and names those that did not.
-
 ## The site editor
 
 `/apps/{app}/pages` is GrapesJS 0.23 with

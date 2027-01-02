@@ -13,13 +13,11 @@
   {{template "select" (dict "name" "type" "label" (.L.T "Type") "options" .TypeOptions)}}
   {{template "select" (dict "name" "visibility" "label" (.L.T "Access") "options" .VisibilityOptions)}}
   {{template "list-filters-close" .}}
-  {{template "bulk" (dict "root" $ "action" "/files/delete" "ask" (.L.T "Delete the selected files (%d)? Pages that show them will lose them. This cannot be undone."))}}
   <div class="table-wrap"><table class="files" data-search>
     {{template "list-head" .}}
     <tbody>
     {{range .Rows}}
     <tr>
-      {{template "row-check" (dict "root" $ "key" (printf "%s/%s" .Project.PublicID .ID) "name" .Name)}}
       <td class="thumb">{{if and .IsImage .URL}}<img src="{{.URL}}" alt="" loading="lazy" decoding="async">{{else}}<span class="icon file" aria-hidden="true"></span>{{end}}</td>
       <td class="name"><a href="/apps/{{.Project.PublicID}}/files/file/{{.ID}}">{{.Name}}</a></td>
       <td class="muted">{{.Mime}}</td>
@@ -30,7 +28,6 @@
       <td class="actions"><span class="row-actions">
         <a class="icon-btn small" href="/apps/{{.Project.PublicID}}/files/file/{{.ID}}/open" target="_blank" rel="noopener" title="{{$.L.T "Open"}}" aria-label="{{$.L.T "Open"}}">{{icon "open_in_new"}}</a>
         <a class="icon-btn small" href="/apps/{{.Project.PublicID}}/files/file/{{.ID}}" title="{{$.L.T "Edit"}}" aria-label="{{$.L.T "Edit"}}">{{icon "edit"}}</a>
-        {{template "row-delete" (dict "root" $ "action" (printf "/apps/%s/files/file/%s/delete" .Project.PublicID .ID) "ask" ($.L.T "Delete %s? Pages that show it will lose it." .Name))}}
       </span></td>
     </tr>
     {{end}}

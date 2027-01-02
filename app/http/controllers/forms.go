@@ -206,22 +206,6 @@ func submissionsNotice(done string) string {
 	return ""
 }
 
-// Delete removes a form with its submissions and their files.
-func (h Forms) Delete(c *web.Ctx) error {
-	cl, a, err := h.current(c)
-	if err != nil {
-		return err
-	}
-	err = cl.DeleteForm(c.Context(), a.PublicID, c.Param("form"))
-	if errors.Is(err, formsapi.ErrNotFound) {
-		return web.ErrNotFound
-	}
-	if err != nil {
-		return h.unavailable(c, a, err)
-	}
-	return c.Redirect(http.StatusSeeOther, afterDelete(c, "/forms", "/forms?done=deleted&project="+a.PublicID))
-}
-
 // DeleteSubmission removes a submission (and its files).
 func (h Forms) DeleteSubmission(c *web.Ctx) error {
 	cl, a, err := h.current(c)
@@ -349,9 +333,6 @@ func (h Lists) Forms(c *web.Ctx) error {
 			ls.truncated(a)
 		}
 		for _, f := range list {
-			ls.mu.Lock()
-			ls.noteFailed(a.PublicID, f.ID, f.Name)
-			ls.mu.Unlock()
 			if !ls.matches(f.Name, a.Name) {
 				continue
 			}
@@ -383,7 +364,7 @@ func (h Lists) Forms(c *web.Ctx) error {
 		"last":        func(a, b FormRow) int { return byTime(last(a), last(b)) },
 	}, "last")
 	shown, pager := paged(ls, rows)
-	cols := ls.cols([3]string{"", "", "check"}, [3]string{"name", "Form", "name"}, [3]string{"", "Fields", ""}, [3]string{"submissions", "Submissions", ""},
+	cols := ls.cols([3]string{"name", "Form", "name"}, [3]string{"", "Fields", ""}, [3]string{"submissions", "Submissions", ""},
 		[3]string{"last", "Last submission", ""}, [3]string{"project", "Project", ""}, [3]string{"", "", "actions"})
 	return c.HTML(http.StatusOK, "pages/lists/forms", page(h.App, c, ls.data(map[string]any{
 		"Rows": shown, "Cols": cols, "Pager": pager,

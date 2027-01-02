@@ -112,10 +112,6 @@ func Web(app *fullstack.App, au *auth.Auth, keeper *sessions.Keeper) {
 		r.Get("/pages", ls.Pages, au.Require()).Name("pages")
 		r.Get("/templates", ls.Templates, au.Require()).Name("templates")
 		r.Get("/forms", ls.Forms, au.Require()).Name("forms")
-		// The ticked rows of a list, deleted together.
-		r.Post("/pages/delete", ls.DeletePages, au.Require())
-		r.Post("/forms/delete", ls.DeleteForms, au.Require())
-		r.Post("/files/delete", ls.DeleteFiles, au.Require())
 		r.Get("/submissions", controllers.OldSubmissions, au.Require()).Name("submissions")
 		r.Get("/files", ls.Files, au.Require()).Name("files")
 		r.Get("/users", ls.Users, au.Require()).Name("users")
@@ -211,7 +207,6 @@ func Web(app *fullstack.App, au *auth.Auth, keeper *sessions.Keeper) {
 			// api/ for the page editor's grapesjs-forms.
 			r.Get("/{app}/submissions/{form}", fm.Show).Name("apps.forms.show")
 			r.Get("/{app}/submissions/{form}/export", fm.Export).Name("apps.forms.export")
-			r.Post("/{app}/submissions/{form}/delete", fm.Delete)
 			r.Post("/{app}/submissions/{form}/{sub}/delete", fm.DeleteSubmission)
 			r.Any("/{app}/forms/api/{path...}", fm.API)
 
