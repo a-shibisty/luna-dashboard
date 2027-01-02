@@ -5,3 +5,5 @@ resources/editor/*.css -text
 resources/editor/*.html -text
 resources/editor/*.woff2 binary
 resources/editor/*.woff binary
+# The script editor bundle too (resources/scripting/manifest.json).
+resources/scripting/*.js -text

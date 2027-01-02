@@ -1,0 +1,404 @@
+{
+  "en": {
+    "title": "How Luna is layered",
+    "subtitle": "Every layer talks only to the one below it. A request comes in at the top; the data lives at the bottom.",
+    "layers": [
+      {
+        "label": "Who works with Luna",
+        "nodes": [
+          {
+            "name": "Dashboard",
+            "text": "web panel in a browser"
+          },
+          {
+            "name": "Luna Studio",
+            "text": "editor on your computer · CLI · MCP for Claude"
+          },
+          {
+            "name": "Luna Admin",
+            "text": "desktop app for operators"
+          },
+          {
+            "name": "Luna App",
+            "text": "Flutter app: the panel on desktop and phone"
+          },
+          {
+            "name": "Your sites, apps",
+            "text": "API keys · exports: React, Vue, Angular, Svelte, Electron"
+          }
+        ]
+      },
+      {
+        "label": "The way in",
+        "nodes": [
+          {
+            "name": "nginx",
+            "text": "one address per service: dashboard · auth · pages · files · forms · hooks · webmail"
+          },
+          {
+            "name": "Mail ports",
+            "text": "SMTP 25 / 587 · IMAP 993"
+          }
+        ]
+      },
+      {
+        "label": "The dashboard",
+        "nodes": [
+          {
+            "name": "luna-dashboard",
+            "text": "accounts · projects · API keys · sharing, roles, teams · guides"
+          },
+          {
+            "name": "Doors for its clients",
+            "text": "a session for the web panel · tokens for the Studio, Admin and App"
+          },
+          {
+            "name": "Checks every call",
+            "text": "who you are, what your role lets you do — then passes it to a service"
+          }
+        ]
+      },
+      {
+        "label": "Services with an API of their own",
+        "nodes": [
+          {
+            "name": "luna-auth",
+            "text": "users of your sites: sign-up, sign-in, their data"
+          },
+          {
+            "name": "luna-pages",
+            "text": "site: designs, pages, content, SEO, locks"
+          },
+          {
+            "name": "luna-files",
+            "text": "files, folders, versions, public and private"
+          },
+          {
+            "name": "luna-forms",
+            "text": "forms and what visitors send"
+          },
+          {
+            "name": "luna-scripts",
+            "text": "scripts: triggers, nodes, runs, webhooks"
+          }
+        ],
+        "note": "reached by your code with X-API-Key"
+      },
+      {
+        "label": "Services behind them",
+        "nodes": [
+          {
+            "name": "luna-vault",
+            "text": "secrets; services use them by name"
+          },
+          {
+            "name": "luna-jobs",
+            "text": "queue and schedules"
+          },
+          {
+            "name": "luna-sandbox",
+            "text": "isolated JavaScript with a time limit"
+          },
+          {
+            "name": "Mail server",
+            "text": "mailboxes of projects · mail API · Roundcube"
+          },
+          {
+            "name": "luna-keys · luna-events",
+            "text": "shared libraries: key checks, reliable events"
+          }
+        ],
+        "note": "no public door: only other Luna services call them"
+      },
+      {
+        "label": "Foundation",
+        "nodes": [
+          {
+            "name": "PostgreSQL",
+            "text": "a database per service"
+          },
+          {
+            "name": "File storage",
+            "text": "disk or S3 (Spaces)"
+          },
+          {
+            "name": "GTR packages",
+            "text": "fullstack.go · orm.go · migration.go · passport.go"
+          },
+          {
+            "name": "Docker · Kubernetes",
+            "text": "compose locally, DigitalOcean in production"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "title": "Слои Luna",
+    "subtitle": "Каждый слой обращается только к тому, что ниже. Запрос входит сверху; данные лежат внизу.",
+    "layers": [
+      {
+        "label": "Кто работает с Luna",
+        "nodes": [
+          {
+            "name": "Панель",
+            "text": "веб-панель в браузере"
+          },
+          {
+            "name": "Luna Studio",
+            "text": "редактор на вашем компьютере · CLI · MCP для Claude"
+          },
+          {
+            "name": "Luna Admin",
+            "text": "настольное приложение для операторов"
+          },
+          {
+            "name": "Luna App",
+            "text": "приложение на Flutter: панель на компьютере и телефоне"
+          },
+          {
+            "name": "Ваши сайты",
+            "text": "API-ключи · экспорт: React, Vue, Angular, Svelte, Electron"
+          }
+        ]
+      },
+      {
+        "label": "Вход",
+        "nodes": [
+          {
+            "name": "nginx",
+            "text": "свой адрес у каждого сервиса: dashboard · auth · pages · files · forms · hooks · webmail"
+          },
+          {
+            "name": "Почтовые порты",
+            "text": "SMTP 25 / 587 · IMAP 993"
+          }
+        ]
+      },
+      {
+        "label": "Панель",
+        "nodes": [
+          {
+            "name": "luna-dashboard",
+            "text": "аккаунты · проекты · API-ключи · доступ, роли, команды · документация"
+          },
+          {
+            "name": "Двери для клиентов",
+            "text": "сессия веб-панели · токены Studio, Admin и App"
+          },
+          {
+            "name": "Проверяет каждый вызов",
+            "text": "кто вы и что позволяет роль — и только потом передаёт сервису"
+          }
+        ]
+      },
+      {
+        "label": "Сервисы со своим API",
+        "nodes": [
+          {
+            "name": "luna-auth",
+            "text": "пользователи ваших сайтов: регистрация, вход, их данные"
+          },
+          {
+            "name": "luna-pages",
+            "text": "сайт: дизайн, страницы, контент, SEO, замок"
+          },
+          {
+            "name": "luna-files",
+            "text": "файлы, папки, версии, публичные и приватные"
+          },
+          {
+            "name": "luna-forms",
+            "text": "формы и то, что присылают посетители"
+          },
+          {
+            "name": "luna-scripts",
+            "text": "скрипты: триггеры, узлы, запуски, вебхуки"
+          }
+        ],
+        "note": "ваш код обращается к ним с X-API-Key"
+      },
+      {
+        "label": "Сервисы за ними",
+        "nodes": [
+          {
+            "name": "luna-vault",
+            "text": "секреты; сервисы используют их по имени"
+          },
+          {
+            "name": "luna-jobs",
+            "text": "очередь и расписания"
+          },
+          {
+            "name": "luna-sandbox",
+            "text": "изолированный JavaScript с лимитом времени"
+          },
+          {
+            "name": "Почтовый сервер",
+            "text": "ящики проектов · почтовый API · Roundcube"
+          },
+          {
+            "name": "luna-keys · luna-events",
+            "text": "общие библиотеки: проверка ключей, надёжные события"
+          }
+        ],
+        "note": "без публичного входа: их вызывают только сервисы Luna"
+      },
+      {
+        "label": "Основание",
+        "nodes": [
+          {
+            "name": "PostgreSQL",
+            "text": "своя база у каждого сервиса"
+          },
+          {
+            "name": "Хранилище файлов",
+            "text": "диск или S3 (Spaces)"
+          },
+          {
+            "name": "Пакеты GTR",
+            "text": "fullstack.go · orm.go · migration.go · passport.go"
+          },
+          {
+            "name": "Docker · Kubernetes",
+            "text": "compose локально, DigitalOcean в продакшене"
+          }
+        ]
+      }
+    ]
+  },
+  "uk": {
+    "title": "Шари Luna",
+    "subtitle": "Кожен шар звертається лише до того, що нижче. Запит входить згори; дані лежать унизу.",
+    "layers": [
+      {
+        "label": "Хто працює з Luna",
+        "nodes": [
+          {
+            "name": "Панель",
+            "text": "вебпанель у браузері"
+          },
+          {
+            "name": "Luna Studio",
+            "text": "редактор на вашому комп’ютері · CLI · MCP для Claude"
+          },
+          {
+            "name": "Luna Admin",
+            "text": "настільний застосунок для операторів"
+          },
+          {
+            "name": "Luna App",
+            "text": "застосунок на Flutter: панель на комп’ютері й телефоні"
+          },
+          {
+            "name": "Ваші сайти",
+            "text": "API-ключі · експорт: React, Vue, Angular, Svelte, Electron"
+          }
+        ]
+      },
+      {
+        "label": "Вхід",
+        "nodes": [
+          {
+            "name": "nginx",
+            "text": "своя адреса в кожного сервісу: dashboard · auth · pages · files · forms · hooks · webmail"
+          },
+          {
+            "name": "Поштові порти",
+            "text": "SMTP 25 / 587 · IMAP 993"
+          }
+        ]
+      },
+      {
+        "label": "Панель",
+        "nodes": [
+          {
+            "name": "luna-dashboard",
+            "text": "акаунти · проєкти · API-ключі · доступ, ролі, команди · документація"
+          },
+          {
+            "name": "Двері для клієнтів",
+            "text": "сесія вебпанелі · токени Studio, Admin і App"
+          },
+          {
+            "name": "Перевіряє кожен виклик",
+            "text": "хто ви і що дозволяє роль — і лише тоді передає сервісу"
+          }
+        ]
+      },
+      {
+        "label": "Сервіси зі своїм API",
+        "nodes": [
+          {
+            "name": "luna-auth",
+            "text": "користувачі ваших сайтів: реєстрація, вхід, їхні дані"
+          },
+          {
+            "name": "luna-pages",
+            "text": "сайт: дизайн, сторінки, контент, SEO, замок"
+          },
+          {
+            "name": "luna-files",
+            "text": "файли, папки, версії, публічні й приватні"
+          },
+          {
+            "name": "luna-forms",
+            "text": "форми й те, що надсилають відвідувачі"
+          },
+          {
+            "name": "luna-scripts",
+            "text": "скрипти: тригери, вузли, запуски, вебхуки"
+          }
+        ],
+        "note": "ваш код звертається до них з X-API-Key"
+      },
+      {
+        "label": "Сервіси за ними",
+        "nodes": [
+          {
+            "name": "luna-vault",
+            "text": "секрети; сервіси використовують їх за назвою"
+          },
+          {
+            "name": "luna-jobs",
+            "text": "черга й розклади"
+          },
+          {
+            "name": "luna-sandbox",
+            "text": "ізольований JavaScript з лімітом часу"
+          },
+          {
+            "name": "Поштовий сервер",
+            "text": "скриньки проєктів · поштовий API · Roundcube"
+          },
+          {
+            "name": "luna-keys · luna-events",
+            "text": "спільні бібліотеки: перевірка ключів, надійні події"
+          }
+        ],
+        "note": "без публічного входу: їх викликають лише сервіси Luna"
+      },
+      {
+        "label": "Основа",
+        "nodes": [
+          {
+            "name": "PostgreSQL",
+            "text": "своя база в кожного сервісу"
+          },
+          {
+            "name": "Сховище файлів",
+            "text": "диск або S3 (Spaces)"
+          },
+          {
+            "name": "Пакети GTR",
+            "text": "fullstack.go · orm.go · migration.go · passport.go"
+          },
+          {
+            "name": "Docker · Kubernetes",
+            "text": "compose локально, DigitalOcean у продакшені"
+          }
+        ]
+      }
+    ]
+  }
+}

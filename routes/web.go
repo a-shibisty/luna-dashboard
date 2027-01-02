@@ -23,12 +23,16 @@ func Web(app *fullstack.App, au *auth.Auth, keeper *sessions.Keeper) {
 	ap := controllers.Apps{App: app}
 	us := controllers.Users{App: app}
 	pg := controllers.Pages{App: app}
+	cf := controllers.Fields{App: app}
+	mb := controllers.Members{App: app}
+	ss := controllers.SiteSettings{App: app}
 	fl := controllers.Files{App: app}
 	fm := controllers.Forms{App: app}
 	st := controllers.Studio{App: app}
 	ls := controllers.Lists{App: app, Keeper: keeper}
 	site := controllers.Site{App: app}
 	vt := controllers.Vault{App: app}
+	sc := controllers.Scripts{App: app}
 	// For crawlers and language models: public, no session.
 	app.Router.Get("/robots.txt", site.Robots).Name("robots")
 	app.Router.Get("/sitemap.xml", site.Sitemap).Name("sitemap")
@@ -39,6 +43,9 @@ func Web(app *fullstack.App, au *auth.Auth, keeper *sessions.Keeper) {
 	ad := controllers.Admin{App: app}
 	// The page editor's bundle: public, cached by hash.
 	app.Router.Get("/assets/editor/{file}", controllers.EditorAsset).Name("assets.editor")
+	// The script editor's bundle (blueprintsjs): public, cached by hash.
+	app.Router.Get("/assets/scripting/{file}", controllers.ScriptingAsset).Name("assets.scripting")
+	app.Router.Get("/assets/site/{file}", controllers.SiteAsset).Name("assets.site")
 	// The font catalogues for the editor's grapesjs-fonts (their APIs send
 	// no CORS headers); public: the plugin fetches without cookies, and
 	// the proxy only serves four fixed catalogues from a day's cache.
@@ -121,9 +128,40 @@ func Web(app *fullstack.App, au *auth.Auth, keeper *sessions.Keeper) {
 		// Templates: the designs, in the page editor (luna-studio); Forms:
 		// what visitors sent through the sites' forms.
 		r.Get("/pages", ls.Pages, au.Require()).Name("pages")
-		r.Get("/templates", ls.Templates, au.Require()).Name("templates")
+		r.Get("/templates", ls.Merged, au.Require()).Name("templates")
+		// Custom Fields: the templates of the data (their fields), made here
+		// without the page editor.
+		r.Get("/fields", ls.Merged, au.Require()).Name("fields")
+		// What is done to the ticked rows of a list (and a row's quick delete).
+		r.Post("/bulk/{list}", ls.Bulk, au.Require()).Name("bulk")
 		r.Get("/forms", ls.Forms, au.Require()).Name("forms")
 		r.Get("/submissions", controllers.OldSubmissions, au.Require()).Name("submissions")
+		// Scripting (luna-scripts): the scripts of every project; a new
+		// one opens in the script editor under /apps.
+		r.Get("/scripts", sc.Index, au.Require()).Name("scripts")
+		r.Post("/scripts", sc.Create, au.Require())
+		// Messages: the mail of the developer's projects (the mail
+		// container's API, app/mailapi).
+		ms := controllers.Messages{App: app}
+		r.Get("/messages", ms.Index, au.Require()).Name("messages")
+		r.Get("/messages/dns", ms.DNS, au.Require()).Name("messages.dns")
+		r.Get("/apps/{app}/messages", ms.Folder, au.Require())
+		r.Get("/apps/{app}/messages/write", ms.Write, au.Require())
+		r.Post("/apps/{app}/messages/send", ms.Send, au.Require())
+		r.Post("/apps/{app}/messages/empty", ms.Empty, au.Require())
+		r.Post("/apps/{app}/messages/bulk", ms.Bulk, au.Require())
+		r.Get("/apps/{app}/messages/{folder}/{uid}", ms.Show, au.Require())
+		r.Get("/apps/{app}/messages/{folder}/{uid}/html", ms.HTML, au.Require())
+		r.Get("/apps/{app}/messages/{folder}/{uid}/raw", ms.File, au.Require())
+		r.Get("/apps/{app}/messages/{folder}/{uid}/files/{n}", ms.File, au.Require())
+		r.Post("/apps/{app}/messages/{folder}/{uid}/files/{n}/save", ms.SaveFile, au.Require())
+		r.Post("/apps/{app}/messages/{folder}/{uid}/do", ms.Do, au.Require())
+
+		// The developer's queue in luna-jobs: what waits, runs and ended.
+		jb := controllers.Jobs{App: app}
+		r.Get("/scripts/queue", jb.Index, au.Require()).Name("scripts.queue")
+		r.Post("/scripts/queue/{job}/cancel", jb.Cancel, au.Require())
+		r.Post("/scripts/queue/{job}/retry", jb.Retry, au.Require())
 		r.Get("/files", ls.Files, au.Require()).Name("files")
 		r.Get("/users", ls.Users, au.Require()).Name("users")
 		r.Get("/settings", ls.Settings, au.Require()).Name("settings")
@@ -145,10 +183,35 @@ func Web(app *fullstack.App, au *auth.Auth, keeper *sessions.Keeper) {
 		r.Get("/vault/activity", vt.Activity, au.Require()).Name("vault.activity")
 		r.Post("/settings/profile", ls.UpdateProfile, au.Require())
 
+		// Teams: the ones a person is in.
+		tm := controllers.Teams{App: app}
+		r.Get("/teams", tm.Index, au.Require()).Name("teams")
+		r.Post("/teams", tm.Create, au.Require())
+		r.Get("/teams/{team}", tm.Show, au.Require()).Name("teams.show")
+		r.Post("/teams/{team}", tm.Rename, au.Require())
+		r.Post("/teams/{team}/delete", tm.Delete, au.Require())
+		r.Post("/teams/{team}/leave", tm.Leave, au.Require())
+		r.Post("/teams/{team}/members", tm.SaveMember, au.Require())
+		r.Post("/teams/{team}/members/{member}/delete", tm.RemoveMember, au.Require())
+		r.Post("/teams/{team}/invitations/{invitation}/delete", tm.RevokeInvitation, au.Require())
+		r.Post("/teams/{team}/invitations/{invitation}/resend", tm.ResendInvitation, au.Require(), au.Throttle(10, time.Minute))
+		r.Post("/teams/{team}/projects", tm.AddProject, au.Require())
+		r.Post("/teams/{team}/projects/{project}/delete", tm.RemoveProject, au.Require())
+
+		// An invitation's link: anyone may look, joining needs an account.
+		iv := controllers.Invites{App: app}
+		r.Get("/invite/{token}", iv.Show, au.Throttle(30, time.Minute)).Name("invite")
+		r.Post("/invite/{token}", iv.Accept, au.Require(), au.Throttle(10, time.Minute))
+
 		r.Get("/login", login.ShowLogin, au.Guest()).Name("login")
 		r.Post("/login", login.Login, au.Guest(), au.Throttle(5, time.Minute))
 		r.Get("/register", login.ShowRegister, au.Guest()).Name("register")
 		r.Post("/register", login.Register, au.Guest())
+		// A new password by a link sent to the account's email.
+		r.Get("/password/forgot", login.ShowForgot, au.Guest()).Name("password.forgot")
+		r.Post("/password/forgot", login.Forgot, au.Guest(), au.Throttle(5, time.Minute))
+		r.Get("/password/reset/{token}", login.ShowReset).Name("password.reset")
+		r.Post("/password/reset/{token}", login.Reset, au.Throttle(10, time.Minute))
 		r.Post("/logout", login.Logout, au.Require()).Name("logout")
 
 		// Signing luna-studio in (the developer allows it) and the list of
@@ -190,12 +253,34 @@ func Web(app *fullstack.App, au *auth.Auth, keeper *sessions.Keeper) {
 			r.Get("/{app}/pages", pg.Editor).Name("apps.pages")
 			r.Any("/{app}/pages/api/{path...}", pg.API)
 			r.Get("/{app}/pages/preview", pg.Preview).Name("apps.pages.preview")
+			r.Post("/{app}/pages/order", pg.Order)
+			r.Post("/{app}/pages/new", pg.CreatePage)
 			r.Get("/{app}/pages/entries", pg.Entries).Name("apps.pages.entries")
 			r.Post("/{app}/pages/entries", pg.CreateEntry)
 			r.Get("/{app}/pages/entries/{entry}", pg.Entry).Name("apps.pages.entry")
 			r.Post("/{app}/pages/entries/{entry}", pg.SaveEntry)
 			r.Post("/{app}/pages/entries/{entry}/publish", pg.PublishEntry)
 			r.Post("/{app}/pages/entries/{entry}/delete", pg.DeleteEntry)
+
+			// Who the project is shared with, and what they may do in it.
+			r.Get("/{app}/members", mb.Index).Name("apps.members")
+			r.Post("/{app}/members", mb.Save)
+			r.Post("/{app}/members/{member}/delete", mb.Remove)
+			r.Post("/{app}/transfer", mb.Transfer, au.Throttle(10, time.Minute))
+			r.Post("/{app}/members/invitations/{invitation}/delete", mb.RevokeInvitation)
+			r.Post("/{app}/members/invitations/{invitation}/resend", mb.ResendInvitation, au.Throttle(10, time.Minute))
+			r.Post("/{app}/leave", mb.Leave)
+
+			// The site's name, address and SEO defaults (luna-pages' site settings).
+			r.Get("/{app}/site", ss.Show).Name("apps.site")
+			r.Post("/{app}/site", ss.Save)
+
+			// The templates of the site's data (luna-pages' content API).
+			r.Get("/{app}/fields/new", cf.New).Name("apps.fields.new")
+			r.Post("/{app}/fields", cf.Create)
+			r.Get("/{app}/fields/{template}", cf.Edit).Name("apps.fields.edit")
+			r.Post("/{app}/fields/{template}", cf.Save)
+			r.Post("/{app}/fields/{template}/delete", cf.Delete)
 
 			// The application's files (luna-files): the browser, and api/
 			// for the uploads of its script and the page editor's assets
@@ -216,10 +301,25 @@ func Web(app *fullstack.App, au *auth.Auth, keeper *sessions.Keeper) {
 			r.Any("/{app}/files/api/{path...}", fl.API)
 			// The application's forms (luna-forms): what visitors sent, and
 			// api/ for the page editor's grapesjs-forms.
+			// The form builder ("form", not "forms": forms/api/… is the page editor's).
+			r.Get("/{app}/form/new", fm.New).Name("apps.forms.new")
+			r.Post("/{app}/form", fm.Create)
+			r.Get("/{app}/form/{form}", fm.Edit).Name("apps.forms.edit")
+			r.Post("/{app}/form/{form}", fm.Save)
+			r.Post("/{app}/form/{form}/delete", fm.Delete)
 			r.Get("/{app}/submissions/{form}", fm.Show).Name("apps.forms.show")
 			r.Get("/{app}/submissions/{form}/export", fm.Export).Name("apps.forms.export")
 			r.Post("/{app}/submissions/{form}/{sub}/delete", fm.DeleteSubmission)
 			r.Any("/{app}/forms/api/{path...}", fm.API)
+
+			// The application's scripts (luna-scripts): the script editor,
+			// which talks to luna-scripts through scripts-api/ (session + CSRF
+			// header), the script's settings and its runs.
+			r.Any("/{app}/scripts-api/{path...}", sc.API)
+			r.Get("/{app}/scripts/{script}", sc.Editor).Name("apps.scripts")
+			r.Post("/{app}/scripts/{script}", sc.Update)
+			r.Post("/{app}/scripts/{script}/delete", sc.Delete)
+			r.Get("/{app}/scripts/{script}/runs", sc.Runs).Name("apps.scripts.runs")
 
 			// The application's vaults (luna-vault): secrets without values,
 			// values one reveal at a time (the page's script, CSRF header).
@@ -234,6 +334,7 @@ func Web(app *fullstack.App, au *auth.Auth, keeper *sessions.Keeper) {
 			r.Post("/{app}/vault/{vault}/secrets/{secret}/delete", vt.DeleteSecret)
 			r.Post("/{app}/vault/{vault}/secrets/{secret}/versions/{n}/restore", vt.Restore)
 			r.Post("/{app}/vault/{vault}/secrets/{secret}/reveal", vt.Reveal)
+			r.Post("/{app}/vault/{vault}/secrets/{secret}/services", vt.SetServices)
 		}, au.Require())
 	})
 }

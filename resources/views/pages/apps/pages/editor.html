@@ -20,6 +20,9 @@
     .luna-bar .spacer { flex: 1; }
     .luna-bar .status { color: rgba(255,255,255,.75); font-size: 12px; max-width: 48ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .luna-bar .status.error { color: #ffcdd2; }
+    .luna-bar .role-note { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 12px; font-size: 12px; line-height: 1;
+      background: rgba(255,255,255,.16); color: #fff; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .luna-bar .role-note.view { background: #ffe082; color: #3e2723; }
     .luna-bar .toggle { display: inline-flex; border: 1px solid rgba(255,255,255,.4); border-radius: 4px; overflow: hidden; }
     .luna-bar .toggle a { border: 0; border-radius: 0; display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 100%; box-sizing: border-box; padding: 0 8px;
       font: 500 11px/1 inherit; letter-spacing: .04em; opacity: .8; }
@@ -40,8 +43,9 @@
 </head>
 <body>
   <div class="luna-bar">
-    <a class="back" href="/apps/{{.Application.PublicID}}">← {{.Application.Name}}</a>
+    <a class="back" href="/pages?project={{.Application.PublicID}}">← {{.Application.Name}}</a>
     <span class="title">{{.L.T "Templates"}}</span>
+    {{with .Notice}}<span class="role-note{{if $.ViewOnly}} view{{end}}" id="luna-role-note" title="{{.}}">{{.}}</span>{{end}}
     <span class="spacer"></span>
     <span class="status" id="luna-status" role="status"></span>
     <button type="button" id="luna-preview" title="{{.L.T "The page or entry as the site shows it: the published design with an entry's draft values"}}">{{.L.T "Preview"}}</button>
@@ -72,6 +76,16 @@
     // editor's API) or luna-files (images; without luna-files images are
     // embedded as base64, GrapesJS' default).
     var csrf = function () { return { 'X-CSRF-Token': cfg.csrf }; };
+    // A call the dashboard refused for the member's level comes back as
+    // "not found" with what it lacked: say so, after the editor's own words.
+    var plainFetch = window.fetch;
+    window.fetch = function () {
+      return plainFetch.apply(this, arguments).then(function (res) {
+        var lacked = res.status === 404 && res.headers.get('X-Luna-Denied');
+        if (lacked && cfg.denied && cfg.denied[lacked]) setTimeout(function () { say(cfg.denied[lacked], true); }, 300);
+        return res;
+      });
+    };
     // GrapesJS' messages for a language its bundle has none for (Ukrainian).
     if (cfg.grapesLocale) {
       window.grapesjsLocales = window.grapesjsLocales || {};
@@ -99,6 +113,14 @@
       titles: cfg.titles,
       status: say
     });
+
+    // Templates' Edit names the page to work on: open it once the pages
+    // are there (the editor would open the last one otherwise).
+    if (cfg.open && editor.PagesManager) {
+      editor.PagesManager.whenReady().then(function () {
+        if (editor.PagesManager.getActiveId() !== cfg.open) return editor.PagesManager.open(cfg.open);
+      }).catch(function () {});
+    }
 
     // Preview: the open entry, else the open page (layouts and templates
     // are not pages of the site).

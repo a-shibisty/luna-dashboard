@@ -12,7 +12,9 @@ import (
 // Markdown renders the subset of Markdown the guides use: headings (with
 // ids for links), paragraphs, lists (nested by two spaces), fenced code,
 // block quotes (notes), tables, rules, and inline code, bold, italic and
-// links. Every text is escaped: the guides are text, not HTML.
+// links, and pictures of the dashboard's own on a line of their own
+// (![caption](/assets/site/name.png)). Every text is escaped: the guides
+// are text, not HTML.
 func Markdown(src string) template.HTML {
 	var b strings.Builder
 	lines := strings.Split(strings.ReplaceAll(src, "\r\n", "\n"), "\n")
@@ -70,11 +72,33 @@ func Markdown(src string) template.HTML {
 			b.WriteString("</tbody></table></div>\n")
 		case listItem.MatchString(line):
 			i = list(&b, lines, i, indent(line))
+		case figure.MatchString(t):
+			// A picture of the dashboard's own (a screenshot, a diagram), on a
+			// line of its own: ![what it shows](/assets/site/name.png).
+			m := figure.FindStringSubmatch(t)
+			// A picture comes twice, for the light and the dark theme
+			// (shot.en.webp and shot.en.dark.webp); the styles show the one
+			// of the page's theme, and the browser loads only that one. Each
+			// opens at its full size in a new tab (a diagram's text is small
+			// in the column).
+			alt := html.EscapeString(m[1])
+			b.WriteString(`<figure class="shot">`)
+			for _, theme := range []string{"light", "dark"} {
+				src := m[2]
+				if theme == "dark" {
+					dot := strings.LastIndex(src, ".")
+					src = src[:dot] + ".dark" + src[dot:]
+				}
+				src = html.EscapeString(src)
+				b.WriteString(`<a class="` + theme + `" href="` + src + `" target="_blank" rel="noopener"><img src="` + src + `" alt="` + alt + `" loading="lazy" decoding="async"></a>`)
+			}
+			b.WriteString(`<figcaption>` + inline(m[1]) + "</figcaption></figure>\n")
+			i++
 		default:
 			var para []string
 			for i < len(lines) {
 				l := strings.TrimSpace(lines[i])
-				if l == "" || strings.HasPrefix(l, "```") || heading.MatchString(l) || strings.HasPrefix(l, ">") || listItem.MatchString(lines[i]) || (strings.HasPrefix(l, "|") && len(para) == 0) {
+				if l == "" || strings.HasPrefix(l, "```") || heading.MatchString(l) || figure.MatchString(l) || strings.HasPrefix(l, ">") || listItem.MatchString(lines[i]) || (strings.HasPrefix(l, "|") && len(para) == 0) {
 					break
 				}
 				para = append(para, l)
@@ -87,8 +111,10 @@ func Markdown(src string) template.HTML {
 }
 
 var (
-	heading   = regexp.MustCompile(`^(#{1,4})\s+(.+?)\s*#*$`)
-	listItem  = regexp.MustCompile(`^(\s*)([-*]|\d+[.)])\s+`)
+	heading  = regexp.MustCompile(`^(#{1,4})\s+(.+?)\s*#*$`)
+	listItem = regexp.MustCompile(`^(\s*)([-*]|\d+[.)])\s+`)
+	// figure: only the dashboard's own pictures (nothing from elsewhere is loaded into a guide).
+	figure    = regexp.MustCompile(`^!\[([^\]]*)\]\((/assets/site/[a-z0-9][a-z0-9.-]*\.(?:png|webp|svg))\)$`)
 	tableRule = regexp.MustCompile(`^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$`)
 )
 

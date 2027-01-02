@@ -121,6 +121,19 @@ type Secret struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
 	Fields      []Field    `json:"fields"`
+	// Services are the Luna services that may use the secret by its name
+	// ("scripts"): the owner's word, given on the secret's page.
+	Services []string `json:"services"`
+}
+
+// For reports whether the service may use the secret.
+func (s Secret) For(service string) bool {
+	for _, x := range s.Services {
+		if x == service {
+			return true
+		}
+	}
+	return false
 }
 
 // Due reports whether the secret is past its rotation date.
@@ -439,6 +452,17 @@ func (c *Client) UpdateSecret(ctx context.Context, a Actor, app, vault, id strin
 func (c *Client) DeleteSecret(ctx context.Context, a Actor, app, vault, id string) error {
 	_, err := c.do(ctx, a, "DELETE", secretPath(app, vault, id), nil, nil)
 	return err
+}
+
+// SetServices says which Luna services may use the secret by its name
+// (the vault's owner, unlocked); none takes it back from all.
+func (c *Client) SetServices(ctx context.Context, a Actor, app, vault, id string, services []string) (Secret, error) {
+	if services == nil {
+		services = []string{}
+	}
+	var out Secret
+	_, err := c.do(ctx, a, "PUT", secretPath(app, vault, id)+"/services", map[string]any{"services": services}, &out)
+	return out, err
 }
 
 // Reveal gives field values (none: every secret field).

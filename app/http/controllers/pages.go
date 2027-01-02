@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -9,7 +10,8 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
-	"sort"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +22,7 @@ import (
 	"fullstack-validation"
 	"fullstack/web"
 
+	"luna-dashboard/app/apps"
 	"luna-dashboard/app/filesapi"
 	"luna-dashboard/app/formsapi"
 	"luna-dashboard/app/locale"
@@ -172,7 +175,34 @@ func (h Pages) Editor(c *web.Ctx) error {
 			forms = map[string]any{"api": formsURL(a) + "/api", "submitUrl": info.SubmitURL, "runtime": info.RuntimeURL, "files": info.Files, "submissions": "/forms?project=" + a.PublicID}
 		}
 	}
+	// What the person may do with the designs here: the bar says so when
+	// it is less than everything, and a refused call says why (the rule
+	// is the proxy's, access.go; this only explains).
+	level, notice := apps.Manage, ""
+	if svc, err := fullstack.Make[*apps.Service](h.App); err == nil {
+		if uid, err := userID(c); err == nil {
+			if acc, err := svc.AccessOf(c.Context(), uid, a); err == nil {
+				level = acc.Level(apps.SecTemplates)
+			}
+		}
+	}
+	switch level {
+	case apps.View:
+		notice = l.T("View only: what you change here is not saved.")
+	case apps.Edit:
+		notice = l.T("You can change the designs; publishing and deleting are not in your role.")
+	case apps.Publish:
+		notice = l.T("Deleting is not in your role.")
+	}
 	cfg, err := json.Marshal(map[string]any{
+		"level": level.String(),
+		// What the status line says when a call is refused for the level it needed.
+		"denied": map[string]string{
+			"scope":   l.T("Your role reaches the data of some pages only: edit it in the dashboard's Pages, not here."),
+			"edit":    l.T("Not saved: your role only lets you look here."),
+			"publish": l.T("Not done: publishing is not in your role."),
+			"manage":  l.T("Not done: deleting is not in your role."),
+		},
 		"files": assets,
 		"forms": forms,
 		"app":   a.PublicID,
@@ -183,13 +213,15 @@ func (h Pages) Editor(c *web.Ctx) error {
 		// The plugins' block labels and categories, and titles for the
 		// panel buttons, in the dashboard's language (GrapesJS' own
 		// locale covers the rest; plugins without one stay English).
-		"labels":   editorLabels(l),
-		"titles":   editorTitles(l),
-		"words":    editorWords(l),
-		"name":     a.Name,
-		"api":      pagesURL(a) + "/api",
-		"pages":    pagesURL(a),
-		"back":     "/apps/" + a.PublicID,
+		"labels": editorLabels(l),
+		"titles": editorTitles(l),
+		"words":  editorWords(l),
+		"name":   a.Name,
+		"api":    pagesURL(a) + "/api",
+		"pages":  pagesURL(a),
+		"back":   "/apps/" + a.PublicID,
+		// The page to open first (Templates' Edit): an id, nothing else.
+		"open":     openID(c.Query("open")),
 		"csrf":     auth.CSRFToken(c),
 		"grapesjs": files["grapes.min.js"].Version,
 		// GrapesJS loads Font Awesome from a CDN unless told where it is.
@@ -211,6 +243,8 @@ func (h Pages) Editor(c *web.Ctx) error {
 	c.W.Header().Set("Cache-Control", "no-store")
 	return c.HTML(http.StatusOK, "pages/apps/pages/editor", page(h.App, c, map[string]any{
 		"Application": a,
+		"Notice":      notice,
+		"ViewOnly":    level < apps.Edit,
 		"Scripts":     urls(load.Scripts),
 		"Styles":      urls(load.Styles),
 		// JSON in a <script type="application/json">: html/template keeps it
@@ -285,18 +319,48 @@ func (h Pages) Preview(c *web.Ctx) error {
 
 /* ---------------- quick forms for entries ---------------- */
 
-type templateEntries struct {
-	Template pagesapi.Template
-	Entries  []pagesapi.Entry
-}
-
 type newEntryForm struct {
-	Template string `form:"template" validate:"required"`
+	// Page is the page whose fields the new one is filled in through (and
+	// whose design it shows); Template is the older way to name it.
+	Page     string `form:"page" validate:"max=64"`
+	Template string `form:"template" validate:"max=64"`
 	Name     string `form:"name" validate:"required,max=200"`
 	Slug     string `form:"slug" validate:"max=255"`
 }
 
-// Entries lists the templates and their entries.
+// RecordRow is a page filled in through a page's fields.
+type RecordRow struct {
+	pagesapi.Entry
+	// Own: the entry of the page itself (its own data): not deleted here.
+	Own bool
+}
+
+// fieldsOf finds the custom fields of a page: the template its own entry
+// (the page's id) names. ok is false when the page has none.
+func fieldsOf(ctx context.Context, cl *pagesapi.Client, app string, p pagesapi.Page) (pagesapi.Template, bool, error) {
+	id := ""
+	if e, err := cl.Entry(ctx, app, p.ID); err == nil {
+		id = e.TemplateID
+	} else if !errors.Is(err, pagesapi.ErrNotFound) {
+		return pagesapi.Template{}, false, err
+	}
+	if id == "" && p.TemplateID != nil {
+		id = *p.TemplateID
+	}
+	if id == "" {
+		return pagesapi.Template{}, false, nil
+	}
+	t, err := cl.Template(ctx, app, id)
+	if errors.Is(err, pagesapi.ErrNotFound) {
+		return t, false, nil
+	}
+	return t, err == nil, err
+}
+
+// Entries is GET /apps/{app}/pages/entries?page=<id>: the pages filled in
+// through one page's custom fields — a flat list (they all show that
+// page's design), with adding, editing and deleting. It is the popup of
+// the Pages list; without a page it is the list itself.
 func (h Pages) Entries(c *web.Ctx) error { return h.entries(c, http.StatusOK, nil, newEntryForm{}) }
 
 func (h Pages) entries(c *web.Ctx, status int, errs validation.Errors, in newEntryForm) error {
@@ -304,25 +368,61 @@ func (h Pages) entries(c *web.Ctx, status int, errs validation.Errors, in newEnt
 	if err != nil {
 		return err
 	}
-	tpls, err := cl.Templates(c.Context(), a.PublicID)
+	id := cmp.Or(in.Page, c.Query("page"))
+	if id == "" {
+		return c.Redirect(http.StatusSeeOther, "/pages?project="+a.PublicID)
+	}
+	owner, err := cl.Page(c.Context(), a.PublicID, id)
+	if errors.Is(err, pagesapi.ErrNotFound) || (err == nil && owner.DataOf != nil) {
+		return web.ErrNotFound
+	}
 	if err != nil {
 		return h.unavailable(c, a, err)
 	}
-	all, err := cl.Entries(c.Context(), a.PublicID, "")
+	if err := h.reach(c, cl, a, owner.ID); err != nil {
+		return err
+	}
+	t, has, err := fieldsOf(c.Context(), cl, a.PublicID, owner)
 	if err != nil {
 		return h.unavailable(c, a, err)
 	}
-	by := map[string][]pagesapi.Entry{}
-	for _, e := range all {
-		by[e.TemplateID] = append(by[e.TemplateID], e)
+	var rows []RecordRow
+	if has {
+		pages, err := cl.Pages(c.Context(), a.PublicID)
+		if err != nil {
+			return h.unavailable(c, a, err)
+		}
+		byID := map[string]pagesapi.Page{}
+		for _, p := range pages {
+			byID[p.ID] = p
+		}
+		all, err := cl.Entries(c.Context(), a.PublicID, t.ID)
+		if err != nil {
+			return h.unavailable(c, a, err)
+		}
+		for _, e := range all {
+			p, isPage := byID[e.ID]
+			switch {
+			case e.ID == owner.ID:
+			case isPage && p.DataOf != nil && *p.DataOf == owner.ID:
+			default:
+				continue // another page's, or an entry without a page
+			}
+			if isPage {
+				e.Slug, e.Status = p.Slug, p.Status
+			}
+			rows = append(rows, RecordRow{Entry: e, Own: e.ID == owner.ID})
+		}
 	}
-	sort.SliceStable(tpls, func(i, j int) bool { return strings.ToLower(tpls[i].Name) < strings.ToLower(tpls[j].Name) })
-	groups := make([]templateEntries, 0, len(tpls))
-	for _, t := range tpls {
-		groups = append(groups, templateEntries{Template: t, Entries: by[t.ID]})
-	}
+	// The newest first, the page's own data on top.
+	slices.SortStableFunc(rows, func(x, y RecordRow) int {
+		return cmp.Or(cmp.Compare(boolInt(y.Own), boolInt(x.Own)), y.UpdatedAt.Compare(x.UpdatedAt))
+	})
+	l := locale.Detect(c.R)
 	return c.HTML(status, "pages/apps/pages/entries", page(h.App, c, map[string]any{
-		"Application": a, "Groups": groups, "Errors": errs, "Form": in, "URL": pagesURL(a),
+		"Application": a, "Page": owner, "Fields": t, "HasFields": has, "Rows": rows,
+		"Errors": errs, "Form": in, "Adding": c.Query("add") != "" || errs != nil, "URL": pagesURL(a),
+		"Did": c.Query("saved"), "Bulk": newBulk(c, l, "pages"),
 	}))
 }
 
@@ -339,22 +439,42 @@ func (h Pages) CreateEntry(c *web.Ctx) error {
 		}
 		return err
 	}
-	t, err := cl.Template(c.Context(), a.PublicID, in.Template)
-	if errors.Is(err, pagesapi.ErrNotFound) {
-		return h.entries(c, http.StatusUnprocessableEntity, validation.Errors{"template": {"No such template."}}, in)
-	}
-	if err != nil {
-		return h.unavailable(c, a, err)
-	}
 	// An entry is a data record (grapesjs-storage 1.x): a page of its own
-	// that shows the design of the page that has the template.
-	owner, err := templatePage(c.Context(), cl, a.PublicID, t.ID)
-	if err != nil {
-		return h.unavailable(c, a, err)
+	// that shows the design of the page whose fields it is filled in through.
+	var t pagesapi.Template
+	var owner *pagesapi.Page
+	if in.Page != "" {
+		p, err := cl.Page(c.Context(), a.PublicID, in.Page)
+		if errors.Is(err, pagesapi.ErrNotFound) || (err == nil && p.DataOf != nil) {
+			return web.ErrNotFound
+		}
+		if err != nil {
+			return h.unavailable(c, a, err)
+		}
+		var has bool
+		if t, has, err = fieldsOf(c.Context(), cl, a.PublicID, p); err != nil {
+			return h.unavailable(c, a, err)
+		} else if !has {
+			return h.entries(c, http.StatusUnprocessableEntity, validation.Errors{"name": {"This page has no custom fields yet: add them first."}}, in)
+		}
+		owner = &p
+	} else {
+		var err error
+		if t, err = cl.Template(c.Context(), a.PublicID, in.Template); errors.Is(err, pagesapi.ErrNotFound) || in.Template == "" {
+			return web.Error(http.StatusUnprocessableEntity, "No such template.")
+		} else if err != nil {
+			return h.unavailable(c, a, err)
+		}
+		if owner, err = templatePage(c.Context(), cl, a.PublicID, t.ID); err != nil {
+			return h.unavailable(c, a, err)
+		}
+		if owner == nil {
+			return web.Error(http.StatusUnprocessableEntity, "No page shows this template yet.")
+		}
+		in.Page = owner.ID
 	}
-	if owner == nil {
-		return h.entries(c, http.StatusUnprocessableEntity, validation.Errors{"template": {
-			"No page shows this template yet: in Templates, give a page this template (the Storage panel), then add its entries here."}}, in)
+	if err := h.reach(c, cl, a, owner.ID); err != nil {
+		return err
 	}
 	values := map[string]json.RawMessage{}
 	for _, f := range t.Fields {
@@ -379,7 +499,44 @@ func (h Pages) CreateEntry(c *web.Ctx) error {
 		}
 		return h.unavailable(c, a, err)
 	}
-	return c.Redirect(http.StatusSeeOther, entryURL(a, e.ID))
+	return c.Redirect(http.StatusSeeOther, frameURL(c, entryURL(a, e.ID)))
+}
+
+type newPageForm struct {
+	Name string `form:"name" validate:"required,max=200"`
+	Slug string `form:"slug" validate:"max=255"`
+}
+
+// CreatePage is POST /apps/{app}/pages/new: an empty page (a design to be
+// drawn in the page editor), added from the Pages list.
+func (h Pages) CreatePage(c *web.Ctx) error {
+	cl, a, err := h.current(c)
+	if err != nil {
+		return err
+	}
+	var in newPageForm
+	back := "/pages?project=" + a.PublicID
+	if err := validation.Bind(c, &in); err != nil {
+		if _, ok := validation.ErrorsOf(err); ok {
+			return c.Redirect(http.StatusSeeOther, back+"&saved=page-failed")
+		}
+		return err
+	}
+	name := strings.TrimSpace(in.Name)
+	slug := strings.TrimSpace(in.Slug)
+	if slug == "" {
+		slug = slugify(name)
+	}
+	if !strings.HasPrefix(slug, "/") {
+		slug = "/" + slug
+	}
+	if _, err := cl.PutPage(c.Context(), a.PublicID, newID(), pagesapi.PageWrite{Name: name, Slug: &slug}); err != nil {
+		if _, ok := pagesErrors(err); ok {
+			return c.Redirect(http.StatusSeeOther, back+"&saved=page-failed")
+		}
+		return h.unavailable(c, a, err)
+	}
+	return c.Redirect(http.StatusSeeOther, back+"&saved=page")
 }
 
 // Entry is an entry's form.
@@ -388,11 +545,34 @@ func (h Pages) Entry(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
+	if err := h.reach(c, cl, a, c.Param("entry")); err != nil {
+		return err
+	}
+	if p, ok, err := h.plain(c, cl, a); err != nil {
+		return err
+	} else if ok {
+		vals, err := cl.PageValues(c.Context(), a.PublicID, p.ID)
+		if err != nil {
+			return h.unavailable(c, a, err)
+		}
+		return h.plainForm(c, a, http.StatusOK, p, seoOf(vals), nil)
+	}
 	e, t, err := h.load(c, cl, a)
 	if err != nil {
 		return err
 	}
-	return h.entry(c, a, http.StatusOK, t, e, e.Values, nil, "")
+	// The entry of a page (a record, or a page with data of its own): the
+	// page's SEO values are edited with it.
+	var seo *SEOForm
+	if _, err := cl.Page(c.Context(), a.PublicID, e.ID); err == nil {
+		vals, err := cl.PageValues(c.Context(), a.PublicID, e.ID)
+		if err != nil {
+			return h.unavailable(c, a, err)
+		}
+		f := seoOf(vals)
+		seo = &f
+	}
+	return h.entry(c, a, http.StatusOK, t, e, e.Values, nil, "", seo)
 }
 
 func (h Pages) load(c *web.Ctx, cl *pagesapi.Client, a *models.Application) (pagesapi.Entry, pagesapi.Template, error) {
@@ -411,7 +591,18 @@ func (h Pages) load(c *web.Ctx, cl *pagesapi.Client, a *models.Application) (pag
 }
 
 func (h Pages) entry(c *web.Ctx, a *models.Application, status int, t pagesapi.Template, e pagesapi.Entry,
-	values map[string]json.RawMessage, errs validation.Errors, notice string) error {
+	values map[string]json.RawMessage, errs validation.Errors, notice string, seo *SEOForm) error {
+	// The list the entry is in: the pages of the page whose design it
+	// shows, or of the page itself (its own data).
+	owner := h.ownerOf(c, a, e.ID)
+	listURL, listName := "", ""
+	if owner != nil {
+		listURL, listName = pagesURL(a)+"/entries?page="+owner.ID, owner.Name
+	} else if cl, err := h.client(); err == nil {
+		if p, err := cl.Page(c.Context(), a.PublicID, e.ID); err == nil {
+			listURL, listName = pagesURL(a)+"/entries?page="+p.ID, p.Name
+		}
+	}
 	return c.HTML(status, "pages/apps/pages/entry", page(h.App, c, map[string]any{
 		"Application": a,
 		"Template":    t,
@@ -419,9 +610,85 @@ func (h Pages) entry(c *web.Ctx, a *models.Application, status int, t pagesapi.T
 		"Inputs":      fieldInputs(t.Fields, values, errs, "v."),
 		"Errors":      errs,
 		"Notice":      notice,
+		"SEO":         seo,
+		"Choices":     h.recordTemplates(c, a, e),
+		"Did":         c.Query("saved"),
 		"URL":         entryURL(a, e.ID),
 		"PagesURL":    pagesURL(a),
+		"Owner":       owner,
+		"ListURL":     listURL,
+		"ListName":    listName,
 	}))
+}
+
+// ownerOf is the page whose design a record shows (nil for a page's own
+// data): the record's list is that page's, and so is its default SEO.
+func (h Pages) ownerOf(c *web.Ctx, a *models.Application, id string) *pagesapi.Page {
+	cl, err := h.client()
+	if err != nil {
+		return nil
+	}
+	p, err := cl.Page(c.Context(), a.PublicID, id)
+	if err != nil || p.DataOf == nil {
+		return nil
+	}
+	o, err := cl.Page(c.Context(), a.PublicID, *p.DataOf)
+	if err != nil {
+		return nil
+	}
+	return &o
+}
+
+// RecordTemplate is a template a record can be moved to: one that a page
+// shows (the record takes that page's design).
+type RecordTemplate struct {
+	ID, Name string
+	Owner    string // the page that shows it
+}
+
+// recordTemplates lists the templates the record could use instead (nil
+// for an entry that is not a page, or when there is nothing to pick).
+func (h Pages) recordTemplates(c *web.Ctx, a *models.Application, e pagesapi.Entry) []RecordTemplate {
+	cl, err := h.client()
+	if err != nil {
+		return nil
+	}
+	pages, err := cl.Pages(c.Context(), a.PublicID)
+	if err != nil {
+		return nil
+	}
+	record := false
+	for _, p := range pages {
+		if p.ID == e.ID && p.DataOf != nil {
+			record = true
+		}
+	}
+	if !record {
+		return nil
+	}
+	entries, err := cl.Entries(c.Context(), a.PublicID, "")
+	if err != nil {
+		return nil
+	}
+	templates, err := cl.Templates(c.Context(), a.PublicID)
+	if err != nil {
+		return nil
+	}
+	owner, _ := templateUse(pages, entries)
+	acc, err := accessIn(h.App, c, a)
+	if err != nil {
+		return nil
+	}
+	var out []RecordTemplate
+	for _, t := range templates {
+		if p := owner[t.ID]; p != nil && acc.Sees(apps.SecPages, p.ID) {
+			out = append(out, RecordTemplate{ID: t.ID, Name: t.Name, Owner: p.ID})
+		}
+	}
+	if len(out) < 2 {
+		return nil
+	}
+	return out
 }
 
 // SaveEntry saves the form as the entry's draft.
@@ -430,10 +697,103 @@ func (h Pages) SaveEntry(c *web.Ctx) error { return h.saveEntry(c, false) }
 // PublishEntry saves the form and publishes the entry.
 func (h Pages) PublishEntry(c *web.Ctx) error { return h.saveEntry(c, true) }
 
+// plain finds the page of {entry} when it has no data (no entry of its
+// own): only its SEO values are edited here.
+func (h Pages) plain(c *web.Ctx, cl *pagesapi.Client, a *models.Application) (pagesapi.Page, bool, error) {
+	id := c.Param("entry")
+	// only=seo: the page's SEO alone, whether it has data or not (the
+	// default SEO of a design, in the Pages list).
+	if c.R.FormValue("only") == "seo" {
+		p, err := cl.Page(c.Context(), a.PublicID, id)
+		if errors.Is(err, pagesapi.ErrNotFound) {
+			return p, false, web.ErrNotFound
+		}
+		if err != nil {
+			return p, false, h.unavailable(c, a, err)
+		}
+		return p, true, nil
+	}
+	if _, err := cl.Entry(c.Context(), a.PublicID, id); !errors.Is(err, pagesapi.ErrNotFound) {
+		if err != nil {
+			return pagesapi.Page{}, false, h.unavailable(c, a, err)
+		}
+		return pagesapi.Page{}, false, nil
+	}
+	p, err := cl.Page(c.Context(), a.PublicID, id)
+	if errors.Is(err, pagesapi.ErrNotFound) || (err == nil && p.DataOf != nil) {
+		return p, false, nil
+	}
+	if err != nil {
+		return p, false, h.unavailable(c, a, err)
+	}
+	return p, true, nil
+}
+
+func (h Pages) plainForm(c *web.Ctx, a *models.Application, status int, p pagesapi.Page, seo SEOForm, errs validation.Errors) error {
+	return c.HTML(status, "pages/apps/pages/seo", page(h.App, c, map[string]any{
+		"Application": a, "Page": p, "SEO": seo, "Errors": errs, "Did": c.Query("saved"),
+		"URL": entryURL(a, p.ID), "PagesURL": pagesURL(a), "Only": c.R.FormValue("only") == "seo",
+		"Records": h.recordsOf(c, a, p),
+	}))
+}
+
+// recordsOf counts the pages that show p's design (its SEO is their default).
+func (h Pages) recordsOf(c *web.Ctx, a *models.Application, p pagesapi.Page) int {
+	cl, err := h.client()
+	if err != nil || p.DataOf != nil {
+		return 0
+	}
+	pages, err := cl.Pages(c.Context(), a.PublicID)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, x := range pages {
+		if x.DataOf != nil && *x.DataOf == p.ID {
+			n++
+		}
+	}
+	return n
+}
+
+// savePlain saves the SEO values of a page without data.
+func (h Pages) savePlain(c *web.Ctx, cl *pagesapi.Client, a *models.Application, p pagesapi.Page, publish bool) error {
+	if err := c.R.ParseForm(); err != nil {
+		return web.Error(http.StatusBadRequest, "The form could not be read.")
+	}
+	f, vals, errs := seoFromForm(c.R.PostForm, nil)
+	if len(errs) > 0 {
+		return h.plainForm(c, a, http.StatusUnprocessableEntity, p, f, errs)
+	}
+	err := cl.SetValues(c.Context(), a.PublicID, p.ID, vals)
+	if err == nil && publish {
+		err = cl.PublishValues(c.Context(), a.PublicID, p.ID)
+	}
+	if err != nil {
+		if e, ok := pagesErrors(err); ok {
+			return h.plainForm(c, a, http.StatusUnprocessableEntity, p, f, e)
+		}
+		return h.unavailable(c, a, err)
+	}
+	to := entryURL(a, p.ID) + "?saved=" + map[bool]string{false: "draft", true: "published"}[publish]
+	if c.R.FormValue("only") == "seo" {
+		to += "&only=seo"
+	}
+	return c.Redirect(http.StatusSeeOther, frameURL(c, to))
+}
+
 func (h Pages) saveEntry(c *web.Ctx, publish bool) error {
 	cl, a, err := h.current(c)
 	if err != nil {
 		return err
+	}
+	if err := h.reach(c, cl, a, c.Param("entry")); err != nil {
+		return err
+	}
+	if p, ok, err := h.plain(c, cl, a); err != nil {
+		return err
+	} else if ok {
+		return h.savePlain(c, cl, a, p, publish)
 	}
 	e, t, err := h.load(c, cl, a)
 	if err != nil {
@@ -449,28 +809,67 @@ func (h Pages) saveEntry(c *web.Ctx, publish bool) error {
 	if name == "" {
 		errs = add(errs, "name", "Give the entry a name.")
 	}
+	// The page's SEO block, when the form has one (a record).
+	var seo *SEOForm
+	var seoValues map[string]json.RawMessage
+	if form.Get("seo") != "" {
+		var f SEOForm
+		f, seoValues, errs = seoFromForm(form, errs)
+		seo = &f
+	}
 	version, _ := strconv.ParseInt(form.Get("version"), 10, 64)
 	shown := e
 	shown.Name, shown.Slug = name, slug
 	if len(errs) > 0 {
-		return h.entry(c, a, http.StatusUnprocessableEntity, t, shown, values, errs, "")
+		return h.entry(c, a, http.StatusUnprocessableEntity, t, shown, values, errs, "", seo)
 	}
-	saved, err := cl.PutEntry(c.Context(), a.PublicID, e.ID, pagesapi.EntryWrite{Name: name, Slug: &slug, Values: values}, version)
+	// Another template: the record takes its fields and its page's design.
+	// The values of fields the two share (by name) stay; the rest is kept
+	// by luna-pages and comes back with the old template.
+	write := pagesapi.EntryWrite{Name: name, Slug: &slug, Values: values}
+	var moveTo *string
+	if to := form.Get("template"); to != "" && to != e.TemplateID {
+		for _, rt := range h.recordTemplates(c, a, e) {
+			if rt.ID == to {
+				write.TemplateID, moveTo = to, &rt.Owner
+			}
+		}
+		if moveTo == nil {
+			return h.entry(c, a, http.StatusUnprocessableEntity, t, shown, values, validation.Errors{"template": {"No such template."}}, "", seo)
+		}
+	}
+	saved, err := cl.PutEntry(c.Context(), a.PublicID, e.ID, write, version)
 	// A data record's page carries the title and the address; publishing it
 	// publishes the data with it. An entry without a page (before
 	// grapesjs-storage 1.x) is published by itself.
 	if err == nil {
 		var rec pagesapi.Page
 		rec, err = cl.Page(c.Context(), a.PublicID, e.ID)
+		// The page's SEO values: written by themselves, so that the page's
+		// layout, address and version are not touched.
+		if err == nil && seoValues != nil {
+			err = cl.SetValues(c.Context(), a.PublicID, e.ID, seoValues)
+		}
 		switch {
-		case errors.Is(err, pagesapi.ErrNotFound) || (err == nil && rec.DataOf == nil):
+		case err != nil && !errors.Is(err, pagesapi.ErrNotFound):
+		case errors.Is(err, pagesapi.ErrNotFound) || rec.DataOf == nil:
+			// An entry without a page, or the data of a page with its own
+			// design: the design is published in the page editor; here the
+			// data goes live, and the page's values with it.
 			err = nil
 			if publish {
 				_, err = cl.PublishEntry(c.Context(), a.PublicID, e.ID, saved.Version)
+				if err == nil && seoValues != nil {
+					err = cl.PublishValues(c.Context(), a.PublicID, e.ID)
+				}
 			}
-		case err == nil:
-			if rec.Name != name || rec.Slug != slug {
-				_, err = cl.PutPage(c.Context(), a.PublicID, e.ID, pagesapi.PageWrite{Name: name, Slug: &slug, DataOf: rec.DataOf})
+		default:
+			dataOf := rec.DataOf
+			if moveTo != nil {
+				dataOf = moveTo
+			}
+			if rec.Name != name || rec.Slug != slug || moveTo != nil {
+				_, err = cl.PutPage(c.Context(), a.PublicID, e.ID, pagesapi.PageWrite{Name: name, Slug: &slug, DataOf: dataOf})
 			}
 			if err == nil && publish {
 				err = cl.PublishPage(c.Context(), a.PublicID, e.ID)
@@ -480,17 +879,17 @@ func (h Pages) saveEntry(c *web.Ctx, publish bool) error {
 	switch {
 	case errors.Is(err, pagesapi.ErrVersion):
 		return h.entry(c, a, http.StatusConflict, t, shown, values, nil,
-			"Someone changed this entry since you opened it (in the editor or another tab). Reload the page to see their version; your changes below are not saved.")
+			"Someone changed this entry since you opened it (in the editor or another tab). Reload the page to see their version; your changes below are not saved.", seo)
 	case err != nil:
 		if errs, ok := pagesErrors(err); ok {
 			if saved.ID != "" { // saved, but not published
 				shown.Version, shown.Status = saved.Version, saved.Status
 			}
-			return h.entry(c, a, http.StatusUnprocessableEntity, t, shown, values, errs, "")
+			return h.entry(c, a, http.StatusUnprocessableEntity, t, shown, values, errs, "", seo)
 		}
 		return h.unavailable(c, a, err)
 	}
-	return c.Redirect(http.StatusSeeOther, entryURL(a, e.ID)+"?saved="+map[bool]string{false: "draft", true: "published"}[publish])
+	return c.Redirect(http.StatusSeeOther, frameURL(c, entryURL(a, e.ID)+"?saved="+map[bool]string{false: "draft", true: "published"}[publish]))
 }
 
 // DeleteEntry deletes an entry.
@@ -498,6 +897,14 @@ func (h Pages) DeleteEntry(c *web.Ctx) error {
 	cl, a, err := h.current(c)
 	if err != nil {
 		return err
+	}
+	if err := h.reach(c, cl, a, c.Param("entry")); err != nil {
+		return err
+	}
+	if _, ok, err := h.plain(c, cl, a); err != nil {
+		return err
+	} else if ok {
+		return web.Error(http.StatusForbidden, "A page without data is deleted in the page editor.")
 	}
 	e, _, err := h.load(c, cl, a)
 	if err != nil {
@@ -514,7 +921,10 @@ func (h Pages) DeleteEntry(c *web.Ctx) error {
 	if err != nil && !errors.Is(err, pagesapi.ErrNotFound) {
 		return h.unavailable(c, a, err)
 	}
-	return c.Redirect(http.StatusSeeOther, "/pages?project="+a.PublicID)
+	if rec.DataOf != nil {
+		return c.Redirect(http.StatusSeeOther, frameURL(c, pagesURL(a)+"/entries?page="+*rec.DataOf+"&saved=deleted"))
+	}
+	return frameDone(c, "/pages?project="+a.PublicID)
 }
 
 // pagesErrors turns luna-pages' 422 into form errors: "field.price" is the
@@ -609,4 +1019,126 @@ func newID() string {
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// openID is the page the editor opens first, when the address names one
+// (an id as luna-pages and the editor make them).
+func openID(v string) string {
+	if !openIDRe.MatchString(v) {
+		return ""
+	}
+	return v
+}
+
+var openIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+/* ---------------- the site's tree ---------------- */
+
+// Order is POST /apps/{app}/pages/order: a page is moved in the site's
+// tree. Either a drop — "id" goes under "parent" ("" is the top), and
+// "ids" are that parent's pages in their new order — or a step: "id" and
+// "dir" (up, down) among its siblings.
+func (h Pages) Order(c *web.Ctx) error { return h.order(c) }
+
+// pageParent is the page a page sits under in the tree.
+func pageParent(p pagesapi.Page) string {
+	if p.ParentID != nil {
+		return *p.ParentID
+	}
+	return ""
+}
+
+func (h Pages) order(c *web.Ctx) error {
+	cl, a, err := h.current(c)
+	if err != nil {
+		return err
+	}
+	if err := c.R.ParseForm(); err != nil {
+		return web.Error(http.StatusBadRequest, "The form could not be read.")
+	}
+	form := c.R.PostForm
+	pages, err := cl.Pages(c.Context(), a.PublicID)
+	if err != nil {
+		return h.unavailable(c, a, err)
+	}
+	byID := map[string]pagesapi.Page{}
+	for _, p := range pages {
+		byID[p.ID] = p
+	}
+	back := func(result string) error {
+		// Back to the list the page was moved in: one project's or all.
+		to := "/pages?project=" + a.PublicID
+		if c.R.PostForm.Get("all") != "" {
+			to = "/pages?"
+		}
+		return c.Redirect(http.StatusSeeOther, strings.TrimSuffix(to, "?")+map[bool]string{true: "?", false: "&"}[strings.HasSuffix(to, "?")]+"saved="+result)
+	}
+	id := form.Get("id")
+	if _, ok := byID[id]; !ok {
+		return back("order-failed")
+	}
+	parent := form.Get("parent")
+	var ids []string
+	if dir := form.Get("dir"); dir != "" {
+		// A step among the siblings, in the order the tree shows them.
+		parent = pageParent(byID[id])
+		if _, ok := byID[parent]; !ok {
+			parent = ""
+		}
+		var sibs []pagesapi.Page
+		for _, p := range pages {
+			if p.DataOf != nil {
+				continue // filled in through a page's fields: not in the tree
+			}
+			up := pageParent(p)
+			if _, ok := byID[up]; !ok {
+				up = ""
+			}
+			if up == parent {
+				sibs = append(sibs, p)
+			}
+		}
+		slices.SortStableFunc(sibs, func(x, y pagesapi.Page) int {
+			return cmp.Or(cmp.Compare(x.Position, y.Position), byString(x.Name, y.Name))
+		})
+		at := slices.IndexFunc(sibs, func(p pagesapi.Page) bool { return p.ID == id })
+		to := at + map[string]int{"up": -1, "down": 1}[dir]
+		if at < 0 || to < 0 || to >= len(sibs) || to == at {
+			return back("order-same")
+		}
+		sibs[at], sibs[to] = sibs[to], sibs[at]
+		for _, p := range sibs {
+			ids = append(ids, p.ID)
+		}
+	} else {
+		for _, x := range strings.Split(form.Get("ids"), ",") {
+			if x = strings.TrimSpace(x); x != "" {
+				ids = append(ids, x)
+			}
+		}
+		if !slices.Contains(ids, id) || len(ids) > 500 {
+			return back("order-failed")
+		}
+	}
+	var up *string
+	if parent != "" {
+		if _, ok := byID[parent]; !ok {
+			return back("order-failed")
+		}
+		up = &parent
+	}
+	items := make([]pagesapi.PageOrder, 0, len(ids))
+	for i, x := range ids {
+		if _, ok := byID[x]; !ok {
+			return back("order-failed")
+		}
+		items = append(items, pagesapi.PageOrder{ID: x, ParentID: up, Position: i})
+	}
+	if err := cl.OrderPages(c.Context(), a.PublicID, items); err != nil {
+		if _, ok := pagesErrors(err); ok || errors.Is(err, pagesapi.ErrNotFound) {
+			return back("order-failed") // under itself, or gone meanwhile
+		}
+		return h.unavailable(c, a, err)
+	}
+	return back("order")
 }

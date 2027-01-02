@@ -2,9 +2,11 @@ package tests
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path"
 	"strings"
 	"sync"
 	"testing"
@@ -174,6 +176,20 @@ func (f *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					values[m["key"].(string)], _ = m["value"].(string)
 				}
 				send(200, map[string]any{"values": values})
+			case len(rest) == 3 && rest[2] == "services" && r.Method == "PUT":
+				if !needUnlock() {
+					return
+				}
+				switch {
+				case v["kind"] == "sealed":
+					send(422, map[string]any{"error": "Invalid.", "code": "invalid", "errors": map[string]any{"services": []string{"A sealed vault's secrets cannot be used by services."}}})
+					return
+				case !strings.HasPrefix(s["url"].(string), "http"):
+					send(422, map[string]any{"error": "Invalid.", "code": "invalid", "errors": map[string]any{"url": []string{"Give the secret an address first."}}})
+					return
+				}
+				s["services"] = body["services"]
+				send(200, s)
 			case len(rest) == 3 && rest[2] == "versions":
 				send(200, map[string]any{"items": []any{}})
 			default:
@@ -268,6 +284,56 @@ func TestVault(t *testing.T) {
 
 	// Russian.
 	c.WithHeader("Accept-Language", "ru").Get("/vault").AssertOK().AssertSee("Хранилище", "Открыто до")
+}
+
+// The owner lets scripts use a secret by its name: a switch on the secret's
+// page, the owner's alone, and only where luna-vault can serve it.
+func TestVaultSecretForScripts(t *testing.T) {
+	fv := newFakeVault(t)
+	app := newApp(t)
+	c := developer(t, apptest.New(t, app), "ann@example.com")
+	id := createApp(t, c, "Shop")
+	c.Post("/vault/setup", url.Values{"passphrase": {"correct horse battery"}, "passphrase_confirmation": {"correct horse battery"}}).AssertOK()
+	vault := func(name, kind string) string {
+		return strings.TrimSuffix(c.Post("/vault", url.Values{"project": {id}, "name": {name}, "kind": {kind}}).AssertStatus(http.StatusSeeOther).Header().Get("Location"), "?done=created")
+	}
+	secret := func(vaultURL, name, address string) string {
+		r := c.Post(vaultURL+"/secrets", url.Values{"name": {name}, "kind": {"api_key"}, "url": {address}, "fk.0": {"token"}, "fv.0": {"sk_live_hunter2"}, "fs.0": {"1"}}).AssertStatus(http.StatusSeeOther)
+		return strings.TrimSuffix(r.Header().Get("Location"), "?done=saved")
+	}
+	keys, sealed := vault("Keys", "server"), vault("Sealed", "sealed")
+	api := secret(keys, "Shop API", "https://API.shop.test/v1")
+	plain := secret(keys, "No address", "")
+	locked := secret(sealed, "Sealed one", "https://sealed.test")
+
+	// The page: off by default, with where the secret would go; no switch where it cannot be.
+	c.Get(api).AssertOK().AssertSee("Use in scripts", "Let scripts use it", "api.shop.test", `action="`+api+`/services"`).AssertDontSee("Scripts may use it", "sk_live_hunter2")
+	c.Get(plain).AssertOK().AssertSee("Give the secret an address").AssertDontSee(`action="` + plain + `/services"`)
+	c.Get(locked).AssertOK().AssertSee("A sealed vault opens only with your passphrase").AssertDontSee(`action="` + locked + `/services"`)
+
+	// On, and off again.
+	c.Post(api+"/services", url.Values{"scripts": {"1"}}).AssertRedirect(api + "?done=scripts")
+	if got := fmt.Sprint(fv.secrets[path.Base(api)]["services"]); got != "[scripts]" {
+		t.Fatalf("luna-vault was told %s", got)
+	}
+	c.Get(api+"?done=scripts").AssertOK().AssertSee("Scripts may use it", "Only in requests to api.shop.test.", "Take it back from scripts", "may now use the secret by its name").AssertDontSee("Let scripts use it")
+	c.Post(api+"/services", url.Values{}).AssertRedirect(api + "?done=noscripts")
+	if got := fmt.Sprint(fv.secrets[path.Base(api)]["services"]); got != "[]" {
+		t.Fatalf("luna-vault was told %s", got)
+	}
+	c.Get(api).AssertOK().AssertSee("Let scripts use it")
+	// What luna-vault refuses is said, not a broken page.
+	c.Post(plain+"/services", url.Values{"scripts": {"1"}}).AssertUnprocessable().AssertSee("Give the secret an address first.")
+	c.Post(locked+"/services", url.Values{"scripts": {"1"}}).AssertUnprocessable()
+
+	// The owner's alone: not another developer, not a member of the project, not without the CSRF token.
+	developer(t, apptest.New(t, app), "bob@example.com").Post(api+"/services", url.Values{"scripts": {"1"}}).AssertNotFound()
+	c.WithoutCSRF().Post(api+"/services", url.Values{"scripts": {"1"}}).AssertForbidden()
+	if got := fmt.Sprint(fv.secrets[path.Base(api)]["services"]); got != "[]" {
+		t.Fatalf("a refused call changed it: %s", got)
+	}
+	// Russian.
+	c.WithHeader("Accept-Language", "ru").Get(api).AssertOK().AssertSee("Использование в скриптах", "Разрешить скриптам")
 }
 
 func unlockPath(back string) string { return "/vault/unlock?" + url.Values{"back": {back}}.Encode() }

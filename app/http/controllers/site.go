@@ -104,7 +104,7 @@ func (h Site) Landing(c *web.Ctx) error {
 func (h Site) Docs(c *web.Ctx) error {
 	l := locale.Detect(c.R)
 	return c.HTML(http.StatusOK, "pages/site/docs", h.sitePage(c, "/docs",
-		l.T("Guides to Luna: projects and API keys, the site editor, page data, forms, files, end users and Luna Studio."),
+		l.T("Guides to Luna: projects and API keys, the site editor, page data, forms, files, end users, Luna Studio, scripting, messages, the vault, sharing and how Luna is built."),
 		map[string]any{"Docs": h.content().Docs(l.Code())}))
 }
 

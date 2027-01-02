@@ -16,7 +16,7 @@
   <tr><th>{{.L.T "Size"}}</th><td>{{size .File.Size .L}} <span class="muted">({{.File.Size}} {{.L.T "B"}})</span></td></tr>
   <tr><th>{{.L.T "Type"}}</th><td><code>{{.File.Mime}}</code></td></tr>
   {{if .File.Width}}<tr><th>{{.L.T "Dimensions"}}</th><td>{{.File.Width}} × {{.File.Height}} px</td></tr>{{end}}
-  <tr><th>{{.L.T "Access"}}</th><td><span class="badge">{{.L.T .File.Visibility}}</span>{{if eq .File.Status "pending"}} <span class="badge">{{.L.T "upload not finished"}}</span>{{end}}</td></tr>
+  <tr><th>{{.L.T "Access"}}</th><td>{{template "access-chip" (dict "v" .File.Visibility "L" .L)}}{{if eq .File.Status "pending"}} <span class="badge">{{.L.T "upload not finished"}}</span>{{end}}</td></tr>
   {{with .File.SHA256}}<tr><th>SHA-256</th><td><code>{{.}}</code></td></tr>{{end}}
   <tr><th>{{.L.T "Version"}}</th><td>{{.File.Version}} <span class="muted">· {{.L.T "since %s" (.File.ContentAt.Format "2006-01-02 15:04")}}</span></td></tr>
   <tr><th>{{.L.T "Uploaded"}}</th><td class="muted">{{.File.CreatedAt.Format "2006-01-02 15:04"}}</td></tr>
@@ -54,11 +54,11 @@
       <option value="private" {{if not .File.Public}}selected{{end}}>{{.L.T "private: links that expire"}}</option>
     </select>
   </label>
-  <button>{{.L.T "Save"}}</button>
+  {{if $.Grants.Can $.Application.PublicID "files" "edit"}}<button>{{.L.T "Save"}}</button>{{end}}
 </form>
 
 <h2>{{.L.T "New content"}}</h2>
-<form id="replace" class="card drop" method="post" action="{{.Self}}/replace" enctype="multipart/form-data"
+{{if $.Grants.Can $.Application.PublicID "files" "edit"}}<form id="replace" class="card drop" method="post" action="{{.Self}}/replace" enctype="multipart/form-data"
       data-api="{{.API}}" data-max="{{.MaxUpload}}" data-csrf="{{.CSRFToken}}" data-file="{{.File.ID}}" data-done="{{.Self}}?done=replaced">
   {{.CSRFField}}
   <p class="muted">{{.L.T "The file keeps its name, folder and link; the current content goes into the history below."}}</p>
@@ -67,7 +67,7 @@
   </label>
   <ul id="uploads" class="uploads" aria-live="polite"></ul>
   <button>{{.L.T "Replace"}}</button>
-</form>
+</form>{{end}}
 
 <h2>{{.L.T "History"}}</h2>
 {{if .Versions}}
@@ -82,8 +82,8 @@
     <td class="actions">
       <a href="{{$.Self}}/versions/{{.Number}}/open" target="_blank" rel="noopener">{{$.L.T "Open"}}</a> ·
       <a href="{{$.Self}}/versions/{{.Number}}/open?download=1">{{$.L.T "Download"}}</a> ·
-      <form method="post" action="{{$.Self}}/versions/{{.Number}}/restore" class="inline">{{$.CSRFField}}<button class="link">{{$.L.T "Restore"}}</button></form> ·
-      <form method="post" action="{{$.Self}}/versions/{{.Number}}/delete" class="inline" onsubmit="return confirm({{$.L.T "Delete version %d?" .Number}})">{{$.CSRFField}}<button class="link danger">{{$.L.T "Delete"}}</button></form>
+      {{if $.Grants.Can $.Application.PublicID "files" "edit"}}<form method="post" action="{{$.Self}}/versions/{{.Number}}/restore" class="inline">{{$.CSRFField}}<button class="link">{{$.L.T "Restore"}}</button></form> ·{{end}}
+{{if $.Grants.Can $.Application.PublicID "files" "manage"}}      <form method="post" action="{{$.Self}}/versions/{{.Number}}/delete" class="inline" onsubmit="return confirm({{$.L.T "Delete version %d?" .Number}})">{{$.CSRFField}}<button class="link danger">{{$.L.T "Delete"}}</button></form>{{end}}
     </td>
   </tr>
   {{end}}
@@ -93,11 +93,11 @@
 {{end}}
 
 <h2 class="danger">{{.L.T "Delete"}}</h2>
-<form class="card" method="post" action="{{.Self}}/delete" onsubmit="return confirm({{.L.T "Delete %s? Pages that show it will lose it." .File.Name}})">
+{{if $.Grants.Can $.Application.PublicID "files" "manage"}}<form class="card" method="post" action="{{.Self}}/delete" onsubmit="return confirm({{.L.T "Delete %s? Pages that show it will lose it." .File.Name}})">
   {{.CSRFField}}
   <p class="muted">{{.L.T "The file, its history and their bytes go for good; its link stops working (copies a CDN keeps may live a little longer)."}}</p>
   <button class="danger">{{.L.T "Delete file"}}</button>
-</form>
+</form>{{end}}
 <script type="application/json" id="upload-words">{{.UploadWords}}</script>
 <script>
 (function () {
@@ -105,7 +105,7 @@
   // larger files straight to the storage (reserve, send, complete).
   var form = document.getElementById('replace');
   if (!form || !window.fetch || !window.FormData) return;
-  var api = form.dataset.api, max = Number(form.dataset.max), token = form.dataset.csrf, id = form.dataset.file;
+  var api = form.dataset.api, max = Number(form.dataset.max), token = form.dataset.csrf, id = form.dataset.file, narrowed = {{if .Narrowed}}true{{else}}false{{end}};
   var input = form.querySelector('input[type=file]'), button = form.querySelector('button'), list = document.getElementById('uploads');
   var W = JSON.parse(document.getElementById('upload-words').textContent || '{}');
   function say(m) { return (W.messages && W.messages[m]) || m; }
@@ -140,7 +140,7 @@
       var fd = new FormData();
       fd.append('replace_id', id);
       fd.append('file', file, file.name);
-      done = send('POST', api + '/files', { 'Accept': 'application/json', 'X-CSRF-Token': token }, fd, bar);
+      done = send('POST', narrowed ? form.getAttribute('action') : api + '/files', { 'Accept': 'application/json', 'X-CSRF-Token': token }, fd, bar);
     } else {
       note.textContent = W.direct;
       done = send('POST', api + '/uploads', json, JSON.stringify({ replace_id: id, name: file.name, size: file.size, mime: file.type })).then(function (s) {

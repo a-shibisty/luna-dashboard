@@ -48,3 +48,9 @@ curl -H "X-API-Key: $LUNA_KEY" "{{pages}}/v1/pages/PAGE_ID"
 ## How values are filled in
 
 Text is escaped and rich text cleaned; images get `src` and `alt`; links get `href` and text; numbers and dates follow the field's format; a *no* removes the element; a list repeats its first item per row. A field without a value keeps the template's placeholder text.
+
+## The Pages section
+
+**Pages** in the dashboard is one list for all of it: every page of the site in its tree (drag a page onto another to nest it, between two to reorder), its status, its fields and its SEO. A page's **+** opens its pages filled in through the fields; the name opens the page editor.
+
+![Pages of a project: the site's tree, with status and the fields of each page](/assets/site/shot-pages.en.webp)

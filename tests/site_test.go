@@ -35,6 +35,28 @@ func TestPublicSite(t *testing.T) {
 	c.Get("/docs/page-data.md").AssertOK().AssertHeader("Content-Type", "text/markdown; charset=utf-8").AssertSee("# Page data", "```bash")
 	apptest.New(t, app).Get("/ru/docs/forms").AssertOK().AssertSee("Формы", "Скачать CSV")
 	c.Get("/docs/nope").AssertNotFound()
+	// The newer guides, with their pictures: a screenshot and the diagram of the layers are the dashboard's own files.
+	c.Get("/docs").AssertOK().AssertSee("Scripting", "Messages", "Vault", "Sharing and teams", "How Luna is built")
+	c.Get("/docs/architecture").AssertOK().AssertSee(`<figure class="shot"><a class="light" href="/assets/site/architecture.en.svg" target="_blank" rel="noopener"><img src="/assets/site/architecture.en.svg" alt="The layers of Luna`,
+		`<a class="dark" href="/assets/site/architecture.en.dark.svg" target="_blank" rel="noopener"><img src="/assets/site/architecture.en.dark.svg"`, `[data-theme="dark"] .prose figure.shot a.light { display: none; }`, `loading="lazy"`, "<figcaption>")
+	apptest.New(t, app).Get("/ru/docs/scripting").AssertOK().AssertSee("Скриптинг", `src="/assets/site/shot-script.ru.webp"`)
+	apptest.New(t, app).Get("/ua/docs/vault").AssertOK().AssertSee("Сховище", `src="/assets/site/shot-vault.uk.webp"`)
+	c.Get("/assets/site/architecture.en.svg").AssertOK().AssertHeader("Content-Type", "image/svg+xml").AssertHeader("X-Content-Type-Options", "nosniff").AssertSee("<svg", "luna-vault")
+	c.Get("/assets/site/shot-files.en.webp").AssertOK().AssertHeader("Content-Type", "image/webp")
+	c.Get("/assets/site/shot-files.en.dark.webp").AssertOK().AssertHeader("Content-Type", "image/webp")
+	c.Get("/assets/site/nope.webp").AssertNotFound()
+	c.Get("/assets/site/..%2Fresources.go").AssertNotFound()
+	// Every picture a guide names is there, in every language.
+	for _, lang := range []string{"", "/ru", "/ua"} {
+		for _, slug := range []string{"scripting", "vault", "sharing-and-teams", "architecture", "files", "page-data"} {
+			body := apptest.New(t, app).Get(lang + "/docs/" + slug).AssertOK().Text()
+			for _, m := range regexp.MustCompile(`src="(/assets/site/[^"]+)"`).FindAllStringSubmatch(body, -1) {
+				if m[1] != "" && !strings.Contains(m[1], "co2.js") {
+					c.Get(m[1]).AssertOK()
+				}
+			}
+		}
+	}
 
 	// The terms and the policy, with the operator.
 	c.Get("/terms").AssertOK().AssertSee("Terms of service", "Ann Lee", "hello@example.com")
@@ -156,7 +178,11 @@ func TestUkrainianContent(t *testing.T) {
 				out = append(out, regexp.MustCompile(`\{\{[a-z.]+\}\}|\]\([^)]+\)|`+"`[^`\n]+`").FindAllString(fenced.ReplaceAllString(s, ""), -1)...)
 				return strings.Join(out, "\n")
 			}
-			if shape(string(a)) != shape(string(b)) {
+			// A picture has a copy per language (shot-files.ru.webp, shot-files.uk.webp).
+			same := func(s string) string {
+				return regexp.MustCompile(`(/assets/site/[a-z0-9-]+)\.(?:ru|uk)\.`).ReplaceAllString(s, "$1.xx.")
+			}
+			if same(shape(string(a))) != same(shape(string(b))) {
 				t.Errorf("%s does not match %s (headings, code, links or placeholders)", uk, p)
 			}
 		}

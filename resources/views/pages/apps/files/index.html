@@ -1,20 +1,24 @@
 {{define "title"}}{{.L.T "Files"}} · {{.Application.Name}} · {{.App}}{{end}}
 {{define "content"}}
-<p><a href="/apps/{{.Application.PublicID}}">← {{.Application.Name}}</a></p>
-<h1>{{.L.T "Files"}}</h1>
+{{if .Pick}}
+<p class="alert info pick-note" id="pick-note" data-private="{{.L.T "This file is private: its link expires, so it cannot be put on a page. Make it public first (open the file in Files)."}}" data-kind="{{.Pick}}" data-not-image="{{.L.T "Pick an image here."}}">{{if eq .Pick "image"}}{{.L.T "Pick an image: click it. A new one is added with Upload and appears here."}}{{else}}{{.L.T "Pick a file: click it. A new one is added with Upload and appears here."}}{{end}}</p>
+{{else}}
+<h1>{{.L.T "Files"}} <span class="muted">· {{.Application.Name}}</span></h1>
 <p class="muted">{{.L.T "The files of %s, kept by luna-files: images for the site, documents, anything the application serves. Public files have a permanent link; private ones are read through links that expire." .Application.Name}}</p>
+{{end}}
 
-<div class="usage">
+{{if not .Pick}}<div class="usage">
   <div class="meter" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{.Usage.Percent}}" aria-label="{{.L.T "Storage used"}}"><span style="width: {{.Usage.Percent}}%"></span></div>
   <span class="muted">{{.L.T "%s of %s used" (size .Usage.Used .L) (size .Usage.Limit .L)}} · {{.L.N .Usage.Files "file"}}{{if .Usage.Versions}} · {{.L.T "history: %s in %s" (size .Usage.History .L) (.L.N .Usage.Versions "old version")}}{{if .Usage.Saved}} · {{.L.T "%s saved by storing equal contents once" (size .Usage.Saved .L)}}{{end}}{{end}}</span>
-</div>
+</div>{{end}}
 
 {{with .Done}}<p class="alert info">{{$.L.T .}}</p>{{end}}
 {{with .Message}}<p class="error">{{.}}</p>{{end}}
 {{with .Errors}}{{range $f, $m := .}}<p class="error">{{range $m}}{{.}} {{end}}</p>{{end}}{{end}}
 
 <nav class="crumbs" aria-label="{{.L.T "Folders"}}">
-  {{if or .Path .Query}}<a href="{{.URL}}">{{.L.T "All files"}}</a>{{else}}<strong>{{.L.T "All files"}}</strong>{{end}}
+  {{if not .Pick}}<a href="/files">{{.L.T "Projects"}}</a> <span class="muted">/</span> {{end}}<span class="kind folder small">{{icon "folder"}}</span>
+  {{if or .Path .Query}}<a href="{{.URL}}">{{.Application.Name}}</a>{{else}}<strong>{{.Application.Name}}</strong>{{end}}
   {{range $i, $f := .Path}} <span class="muted">/</span> {{if eq $f.ID $.Folder}}{{if $.Query}}<a href="{{$.URL}}?folder={{$f.ID}}">{{$f.Name}}</a>{{else}}<strong>{{$f.Name}}</strong>{{end}}{{else}}<a href="{{$.URL}}?folder={{$f.ID}}">{{$f.Name}}</a>{{end}}{{end}}
 </nav>
 
@@ -25,43 +29,91 @@
   {{if .Query}}<a href="{{if .Folder}}{{.URL}}?folder={{.Folder}}{{else}}{{.URL}}{{end}}">{{.L.T "Clear"}}</a>{{end}}
 </form>
 
-{{if or .Folders .Files.Data}}
-<div class="table-wrap"><table class="files">
-  <tr><th></th><th>{{.L.T "Name"}}</th><th>{{.L.T "Size"}}</th><th>{{.L.T "Type"}}</th><th>{{.L.T "Access"}}</th><th>{{.L.T "Changed"}}</th></tr>
-  {{with .Up}}{{if not $.Query}}<tr><td class="thumb"><span class="icon" aria-hidden="true">↰</span></td><td colspan="5"><a href="{{.}}">{{$.L.T "Up"}}</a></td></tr>{{end}}{{end}}
+<div class="files-bar">
+  <span class="muted small">{{if .Query}}{{.L.T "Found:"}} {{.Files.Total}}{{else}}{{.L.N (len .Folders) "folder"}} · {{.L.N .Files.Total "file"}}{{end}}</span>
+  <span class="files-tools">
+    {{if or .Locked (not ($.Grants.Can $.Application.PublicID "files" "edit"))}}{{else if .Pick}}<button type="button" data-dialog="upload-dialog">{{icon "upload"}}{{.L.T "Upload"}}</button>
+    {{else}}<span class="menu-wrap"><button type="button" data-menu aria-haspopup="menu" aria-expanded="false">{{icon "add"}}{{.L.T "Add"}}</button>
+      <span class="menu right" role="menu" hidden>
+        <button type="button" role="menuitem" class="menu-item" data-dialog="upload-dialog">{{icon "upload"}}{{.L.T "Upload files"}}</button>
+        {{if not .Query}}<button type="button" role="menuitem" class="menu-item" data-dialog="folder-dialog">{{icon "folder"}}{{.L.T "New folder"}}</button>{{end}}
+      </span></span>{{end}}
+    <span class="view-switch" role="group" aria-label="{{.L.T "View"}}">
+      <a class="icon-btn small {{if eq .View "grid"}}on{{end}}" href="{{.URL}}?view=grid{{with .Folder}}&amp;folder={{.}}{{end}}{{with .Query}}&amp;q={{.}}{{end}}" title="{{.L.T "Explorer"}}" aria-label="{{.L.T "Explorer"}}" {{if eq .View "grid"}}aria-current="true"{{end}}>{{icon "grid_view"}}</a>
+      <a class="icon-btn small {{if eq .View "table"}}on{{end}}" href="{{.URL}}?view=table{{with .Folder}}&amp;folder={{.}}{{end}}{{with .Query}}&amp;q={{.}}{{end}}" title="{{.L.T "Table with the folders' tree"}}" aria-label="{{.L.T "Table with the folders' tree"}}" {{if eq .View "table"}}aria-current="true"{{end}}>{{icon "view_list"}}</a>
+    </span>
+  </span>
+</div>
+<div id="files-area" {{if not .Pick}}data-ctx-area{{end}}>
+
+{{if eq .View "grid"}}
+{{/* The explorer: folders, then files, as tiles; an image is its own preview. */}}
+{{if or .Folders .Items .Up}}
+<ul class="tiles" aria-label="{{.L.T "Files"}}">
+  {{with .Up}}{{if not $.Query}}<li><a class="tile up" href="{{.}}"><span class="tile-pic"><span class="kind folder">{{icon "arrow_upward"}}</span></span><span class="tile-name">{{$.L.T "Up"}}</span></a></li>{{end}}{{end}}
   {{range .Folders}}
-  <tr>
-    <td class="thumb"><span class="icon folder" aria-hidden="true"></span></td>
-    <td><a href="{{$.URL}}?folder={{.ID}}">{{.Name}}</a></td>
-    <td class="muted">—</td><td class="muted">{{$.L.T "folder"}}</td><td></td>
-    <td class="muted">{{.UpdatedAt.Format "2006-01-02 15:04"}}</td>
-  </tr>
+  <li {{if not $.Pick}}data-ctx="folder" data-id="{{.ID}}" data-name="{{.Name}}" data-visibility="{{.Visibility}}" data-public="{{.PublicFiles}}" data-private="{{.PrivateFiles}}" data-updated="{{.UpdatedAt.Format "2006-01-02 15:04"}}"{{end}}><a class="tile" href="{{$.URL}}?folder={{.ID}}" title="{{.Name}}">
+    <span class="tile-pic"><span class="kind folder">{{icon "folder"}}</span></span>
+    <span class="tile-name">{{.Name}}</span>
+    <span class="tile-meta">{{template "access-chip" (dict "v" .State "L" $.L)}}{{if and .Visibility (ne .Visibility .State)}} <span class="muted small" title="{{$.L.T "What new files in this folder get"}}">→ {{$.L.T .Visibility}}</span>{{end}}</span>
+  </a>{{if not $.Pick}}<button type="button" class="icon-btn small tile-more" data-ctx-open aria-label="{{$.L.T "Actions"}}: {{.Name}}" title="{{$.L.T "Actions"}}">{{icon "more_vert"}}</button>{{end}}</li>
   {{end}}
-  {{range .Files.Data}}
-  <tr>
-    <td class="thumb">{{if and .IsImage .URL}}<img src="{{.URL}}" alt="" loading="lazy" decoding="async">{{else}}<span class="icon file" aria-hidden="true"></span>{{end}}</td>
-    <td><a href="{{$.URL}}/file/{{.ID}}">{{.Name}}</a>{{if .Width}} <span class="muted">{{.Width}}×{{.Height}}</span>{{end}}</td>
-    <td class="muted">{{size .Size $.L}}</td>
-    <td class="muted"><code>{{.Mime}}</code></td>
-    <td><span class="badge">{{$.L.T .Visibility}}</span></td>
+  {{range .Items}}
+  <li {{if not $.Pick}}data-ctx="file" data-id="{{.ID}}" data-name="{{.Name}}" data-visibility="{{.Visibility}}" data-url="{{if .Public}}{{.URL}}{{end}}" data-size="{{size .Size $.L}}" data-kind="{{$.L.T (index $.KindTitles .Kind)}}" data-mime="{{.Mime}}" data-dims="{{if .Width}}{{.Width}}×{{.Height}}{{end}}" data-updated="{{.UpdatedAt.Format "2006-01-02 15:04"}}" data-thumb="{{.Thumb}}"{{end}}><a class="tile" href="{{$.URL}}/file/{{.ID}}" title="{{.Name}}" {{if $.Pick}}data-pick-name="{{.Name}}" data-pick-image="{{if .IsImage}}1{{end}}" data-pick-url="{{if .Public}}{{.URL}}{{end}}"{{end}}>
+    <span class="tile-pic">{{if .Thumb}}<img src="{{.Thumb}}" alt="" loading="lazy" decoding="async">{{else}}<span class="kind {{.Kind}}">{{icon .Icon}}</span>{{end}}</span>
+    <span class="tile-name">{{.Name}}</span>
+    <span class="tile-meta">{{template "access-chip" (dict "v" .Visibility "L" $.L)}} <span class="muted small">{{size .Size $.L}}</span></span>
+  </a>{{if not $.Pick}}<button type="button" class="icon-btn small tile-more" data-ctx-open aria-label="{{$.L.T "Actions"}}: {{.Name}}" title="{{$.L.T "Actions"}}">{{icon "more_vert"}}</button>{{end}}</li>
+  {{end}}
+</ul>
+{{end}}
+{{if not (or .Folders .Items)}}<p class="muted">{{if .Query}}{{.L.T "No files match “%s”." .Query}}{{else if .Folder}}{{.L.T "This folder is empty."}}{{else}}{{.L.T "No files yet. Upload some with Add, or from the page editor."}}{{end}}</p>{{end}}
+
+{{else}}
+{{/* The table: the project's folders as a tree (the branch to the open
+     folder unfolded), the open folder's files under it. */}}
+{{if or .Rows .Items}}
+<div class="table-wrap"><table class="files tree-files">
+  <tr><th>{{.L.T "Name"}}</th><th>{{.L.T "Size"}}</th><th>{{.L.T "Type"}}</th><th>{{.L.T "Access"}}</th><th>{{.L.T "Changed"}}</th></tr>
+  {{if .Query}}
+  {{range .Items}}{{template "file-row" (dict "f" . "root" $ "depth" 0)}}{{end}}
+  {{else}}
+  <tr class="{{if not .Folder}}current{{end}}">
+    <td><span class="tree-cell" style="--depth: 0"><span class="twist">{{icon "chevron_down"}}</span><span class="kind folder small">{{icon "folder"}}</span><a href="{{.URL}}"><strong>{{.L.T "All files"}}</strong></a></span></td>
+    <td class="muted">—</td><td class="muted">{{.L.T "folder"}}</td><td></td><td></td>
+  </tr>
+  {{range .Rows}}
+  {{if .File}}{{template "file-row" (dict "f" .File "root" $ "depth" .Depth)}}
+  {{else if .Empty}}<tr><td colspan="5"><span class="tree-cell muted" style="--depth: {{.Depth}}"><span class="twist none"></span>{{$.L.T "This folder is empty."}}</span></td></tr>
+  {{else}}{{with .Folder}}
+  <tr class="{{if .Current}}current{{end}}" {{if not $.Pick}}data-ctx="folder" data-id="{{.ID}}" data-name="{{.Name}}" data-visibility="{{.Visibility}}" data-public="{{.PublicFiles}}" data-private="{{.PrivateFiles}}"{{end}}>
+    <td><span class="tree-cell" style="--depth: {{inc .Depth}}"><span class="twist {{if not .Kids}}{{if not .Current}}none{{end}}{{end}}">{{if .Open}}{{icon "chevron_down"}}{{else}}{{icon "chevron_right"}}{{end}}</span><span class="kind folder small">{{icon "folder"}}</span><a href="{{$.URL}}?folder={{.ID}}">{{if .Current}}<strong>{{.Name}}</strong>{{else}}{{.Name}}{{end}}</a></span></td>
+    <td class="muted">—</td><td class="muted">{{$.L.T "folder"}}</td>
+    <td>{{if ne .State "?"}}{{template "access-chip" (dict "v" .State "L" $.L)}}{{end}}{{if and .Visibility (ne .Visibility .State)}} <span class="muted small" title="{{$.L.T "What new files in this folder get"}}">{{$.L.T "new files:"}} {{$.L.T .Visibility}}</span>{{end}}</td>
     <td class="muted">{{.UpdatedAt.Format "2006-01-02 15:04"}}</td>
   </tr>
+  {{end}}{{end}}
+  {{end}}
   {{end}}
 </table></div>
+{{else}}
+<p class="muted">{{if .Query}}{{.L.T "No files match “%s”." .Query}}{{else}}{{.L.T "No files yet. Upload some with Add, or from the page editor."}}{{end}}</p>
+{{end}}
+{{end}}
+
 {{if gt .LastPage 1}}
 <p class="muted">{{.L.T "page %d of %d" .Page .LastPage}}
   {{with .PrevURL}} · <a href="{{.}}">← {{$.L.T "Back"}}</a>{{end}}
   {{with .NextURL}} · <a href="{{.}}">{{$.L.T "Next"}} →</a>{{end}}
 </p>
 {{end}}
-{{else}}
-<p class="muted">{{if .Query}}{{.L.T "No files match “%s”." .Query}}{{else if .Folder}}{{.L.T "This folder is empty."}}{{else}}{{.L.T "No files yet. Upload some below or from the page editor."}}{{end}}</p>
-{{end}}
 
-<h2>{{.L.T "Upload"}}</h2>
-<form id="upload" class="card drop" method="post" action="{{.URL}}/upload" enctype="multipart/form-data"
+</div>
+<dialog id="upload-dialog" aria-labelledby="upload-title">
+<form id="upload" class="dialog-form drop" method="post" action="{{.URL}}/upload" enctype="multipart/form-data"
       data-api="{{.URL}}/api" data-max="{{.MaxUpload}}" data-csrf="{{.CSRFToken}}" data-done="{{if .Folder}}{{.URL}}?folder={{.Folder}}&done=uploaded{{else}}{{.URL}}?done=uploaded{{end}}">
   {{.CSRFField}}
+  <h2 id="upload-title">{{.L.T "Upload files"}}{{with .Current}} <span class="muted">→ {{.Name}}</span>{{end}}</h2>
   <input type="hidden" name="folder_id" value="{{.Folder}}">
   <label>{{.L.T "Files"}} <span class="muted">{{.L.T "or drop them here; up to %s through the dashboard, larger ones go straight to the storage" (size .MaxUpload .L)}}</span>
     <input type="file" name="file" multiple required>
@@ -73,38 +125,212 @@
     </select>
   </label>
   <ul id="uploads" class="uploads" aria-live="polite"></ul>
-  <button>{{.L.T "Upload"}}</button>
+  <div class="dialog-actions"><button type="button" class="text" data-close>{{.L.T "Close"}}</button><button>{{.L.T "Upload"}}</button></div>
 </form>
+</dialog>
+{{if not .Pick}}
+{{if not .Query}}<dialog id="folder-dialog" aria-labelledby="folder-dialog-title">
+  <form class="dialog-form" method="post" action="{{.URL}}/folders">
+    {{.CSRFField}}
+    <input type="hidden" name="folder_id" value="{{.Folder}}">
+    <h2 id="folder-dialog-title">{{.L.T "New folder"}}{{with .Current}} <span class="muted">→ {{.Name}}</span>{{end}}</h2>
+    <label>{{.L.T "Name"}}<input name="name" maxlength="255" required></label>
+    <div class="dialog-actions"><button type="button" class="text" data-close>{{.L.T "Cancel"}}</button><button>{{.L.T "Create folder"}}</button></div>
+  </form>
+</dialog>{{end}}
 
-{{if not .Query}}
-<h2>{{.L.T "New folder"}}</h2>
-<form class="card" method="post" action="{{.URL}}/folders">
-  {{.CSRFField}}
-  <input type="hidden" name="folder_id" value="{{.Folder}}">
-  <label>{{.L.T "Name"}}<input name="name" maxlength="255" required></label>
-  <button>{{.L.T "Create folder"}}</button>
-</form>
-{{end}}
+{{/* The menu of a right click (or of a tile's ⋮): on the empty space —
+     what Add has; on a file or a folder — also its properties and sharing. */}}
+<div class="menu ctx-menu" id="ctx-menu" role="menu" hidden>
+  <a role="menuitem" data-on="folder" data-act="open">{{icon "folder"}}{{.L.T "Open"}}</a>
+  <a role="menuitem" data-on="file" data-act="open">{{icon "edit"}}{{.L.T "Open"}}</a>
+  <button type="button" role="menuitem" class="menu-item" data-on="file folder current" data-act="props">{{icon "tune"}}{{.L.T "Properties"}}</button>
+  {{if $.Grants.Can $.Application.PublicID "files" "edit"}}<button type="button" role="menuitem" class="menu-item" data-on="file folder current" data-act="share">{{icon "public"}}{{.L.T "Sharing"}}</button>{{end}}
+  {{if $.Grants.Can $.Application.PublicID "files" "manage"}}<button type="button" role="menuitem" class="menu-item" data-on="file" data-act="delete">{{icon "delete"}}{{.L.T "Delete"}}</button>{{end}}
+  {{if $.Grants.Can $.Application.PublicID "files" "edit"}}<hr data-on="file folder current">
+  <button type="button" role="menuitem" class="menu-item" data-on="file folder current blank" data-dialog="upload-dialog">{{icon "upload"}}{{.L.T "Upload files"}}</button>{{end}}
+  {{if and (not .Query) ($.Grants.Can $.Application.PublicID "files" "edit")}}<button type="button" role="menuitem" class="menu-item" data-on="file folder current blank" data-dialog="folder-dialog">{{icon "folder"}}{{.L.T "New folder"}}</button>{{end}}
+</div>
 
-{{with .Current}}
-<h2>{{$.L.T "This folder"}}</h2>
-<form class="card" method="post" action="{{$.URL}}/folders/{{.ID}}">
-  {{$.CSRFField}}
-  <label>{{$.L.T "Name"}}<input name="name" value="{{.Name}}" maxlength="255" required></label>
-  <label>{{$.L.T "Move to"}}
-    <select name="move_to">
-      <option value="">{{$.L.T "— stays where it is —"}}</option>
-      <option value="root">{{$.L.T "All files (the top)"}}</option>
-      {{range $.FolderMoves}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
-    </select>
-  </label>
-  <button>{{$.L.T "Save"}}</button>
-</form>
-<form class="card" method="post" action="{{$.URL}}/folders/{{.ID}}/delete" onsubmit="return confirm({{$.L.T "Delete the folder %s?" .Name}})">
-  {{$.CSRFField}}
-  <label class="check"><input type="checkbox" name="recursive" value="1"> {{$.L.T "with everything in it (subfolders and files)"}}</label>
-  <button class="danger">{{$.L.T "Delete folder"}}</button>
-</form>
+<dialog id="folder-props" aria-labelledby="folder-props-title">
+  <form class="dialog-form" method="post" data-action="{{.URL}}/folders/">
+    {{.CSRFField}}<input type="hidden" name="to" value="list"><input type="hidden" name="open" value="{{.Folder}}">
+    <h2 id="folder-props-title">{{.L.T "Properties of the folder"}} <span class="muted" data-fill="name"></span></h2>
+    <dl class="props">
+      <div><dt>{{.L.T "Inside"}}</dt><dd data-fill="counts" data-words="{{.L.T "%s public and %s private files, with the folders below"}}"></dd></div>
+      <div><dt>{{.L.T "New files are"}}</dt><dd><span data-access="public">{{template "access-chip" (dict "v" "public" "L" .L)}}</span><span data-access="private">{{template "access-chip" (dict "v" "private" "L" .L)}}</span><span data-access="none" class="muted">{{.L.T "not set"}}</span></dd></div>
+      <div data-row="updated"><dt>{{.L.T "Changed"}}</dt><dd></dd></div>
+    </dl>
+    {{if not ($.Grants.Can $.Application.PublicID "files" "edit")}}<input type="hidden" name="name"><select name="move_to" hidden></select><div class="dialog-actions"><button type="button" class="text" data-close>{{.L.T "Close"}}</button></div>{{else}}
+    <label>{{.L.T "Name"}}<input name="name" maxlength="255" required></label>
+    <label>{{.L.T "Move to"}}
+      <select name="move_to">
+        <option value="">{{.L.T "— stays where it is —"}}</option>
+        <option value="root">{{.L.T "All files (the top)"}}</option>
+        {{range .Moves}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
+      </select></label>
+    <div class="dialog-actions"><button type="button" class="text" data-close>{{.L.T "Cancel"}}</button><button>{{.L.T "Save"}}</button></div>{{end}}
+  </form>
+  {{if $.Grants.Can $.Application.PublicID "files" "manage"}}<form class="dialog-form danger-zone" method="post" data-action="{{.URL}}/folders/" data-suffix="/delete" data-ask="{{.L.T "Delete the folder %s?"}}">
+    {{.CSRFField}}
+    <label class="check"><input type="checkbox" name="recursive" value="1"> {{.L.T "with everything in it (subfolders and files)"}}</label>
+    <div class="dialog-actions"><button class="danger">{{icon "delete"}}{{.L.T "Delete folder"}}</button></div>
+  </form>{{end}}
+</dialog>
+
+<dialog id="file-props" aria-labelledby="file-props-title">
+  <div class="dialog-form">
+    <h2 id="file-props-title">{{.L.T "Properties of the file"}}</h2>
+    <p class="props-pic"><img alt="" src=""></p>
+    <dl class="props">
+      <div><dt>{{.L.T "Name"}}</dt><dd data-fill="name"></dd></div>
+      <div data-row="kind"><dt>{{.L.T "Type"}}</dt><dd></dd></div>
+      <div data-row="mime"><dt>{{.L.T "Format"}}</dt><dd></dd></div>
+      <div data-row="size"><dt>{{.L.T "Size"}}</dt><dd></dd></div>
+      <div data-row="dims"><dt>{{.L.T "Width and height"}}</dt><dd></dd></div>
+      <div><dt>{{.L.T "Access"}}</dt><dd><span data-access="public">{{template "access-chip" (dict "v" "public" "L" .L)}}</span><span data-access="private">{{template "access-chip" (dict "v" "private" "L" .L)}}</span></dd></div>
+      <div data-row="updated"><dt>{{.L.T "Changed"}}</dt><dd></dd></div>
+      <div data-row="link"><dt>{{.L.T "Link"}}</dt><dd><input readonly onfocus="this.select()"></dd></div>
+    </dl>
+    <div class="dialog-actions"><button type="button" class="text" data-close>{{.L.T "Close"}}</button><a class="btn outlined" data-fill="raw" target="_blank" rel="noopener">{{icon "open_in_new"}}{{.L.T "View the file"}}</a><a class="btn" data-fill="page">{{icon "edit"}}{{.L.T "Open"}}</a></div>
+  </div>
+</dialog>
+
+<dialog id="folder-share" aria-labelledby="folder-share-title">
+  <form class="dialog-form" method="post" data-action="{{.URL}}/folders/">
+    {{.CSRFField}}<input type="hidden" name="to" value="list"><input type="hidden" name="open" value="{{.Folder}}">
+    <h2 id="folder-share-title">{{.L.T "Sharing of the folder"}} <span class="muted" data-fill="name"></span></h2>
+    <p class="muted small">{{.L.T "What the folder says of the files put into it. A file uploaded without its own access takes it; files that are there keep theirs unless you apply it to them."}}</p>
+    <p class="muted small" data-fill="counts" data-words="{{.L.T "Files inside, with the folders below: %s public, %s private."}}"></p>
+    <label>{{.L.T "New files in this folder are"}}
+      <select name="visibility">
+        <option value="public">{{.L.T "public: a permanent link, on the CDN"}}</option>
+        <option value="private">{{.L.T "private: links that expire"}}</option>
+        <option value="none">{{.L.T "not set: every file says for itself"}}</option>
+      </select></label>
+    <label class="check"><input type="checkbox" name="apply" value="1">{{.L.T "Also make every file in this folder and below it the same"}}</label>
+    <div class="dialog-actions"><button type="button" class="text" data-close>{{.L.T "Cancel"}}</button><button>{{.L.T "Save"}}</button></div>
+  </form>
+</dialog>
+
+<dialog id="file-share" aria-labelledby="file-share-title">
+  <div class="dialog-form">
+    <h2 id="file-share-title">{{.L.T "Sharing of the file"}} <span class="muted" data-fill="name"></span></h2>
+    <div data-when="public">
+      <p>{{template "access-chip" (dict "v" "public" "L" .L)}} {{.L.T "Anyone with the link sees it; the link does not change."}}</p>
+      <label>{{.L.T "Link"}}<span class="with-pick"><input readonly data-fill="url" onfocus="this.select()"><button type="button" class="outlined" data-copy-link data-copied="{{.L.T "Copied"}}">{{icon "content_copy"}}{{.L.T "Copy"}}</button></span></label>
+    </div>
+    <div data-when="private">
+      <p>{{template "access-chip" (dict "v" "private" "L" .L)}} {{.L.T "Only through links that expire. A link for now:"}} <a data-fill="open" target="_blank" rel="noopener">{{.L.T "open by a temporary link"}}</a>.</p>
+    </div>
+    <form method="post" data-action="{{.URL}}/file/" class="dialog-actions">
+      {{.CSRFField}}<input type="hidden" name="to" value="list"><input type="hidden" name="open" value="{{.Folder}}"><input type="hidden" name="visibility">
+      <button type="button" class="text" data-close>{{.L.T "Close"}}</button>
+      <button data-when="public" class="outlined">{{icon "lock"}}{{.L.T "Make private"}}</button>
+      <button data-when="private">{{icon "public"}}{{.L.T "Make public"}}</button>
+    </form>
+  </div>
+</dialog>
+<form id="ctx-delete" method="post" data-action="{{.URL}}/file/" data-suffix="/delete" data-ask="{{.L.T "Delete the file “%s” with its versions?"}}" hidden>{{.CSRFField}}</form>
+{{with .Current}}<span id="ctx-current" data-id="{{.ID}}" data-name="{{.Name}}" data-visibility="{{.Visibility}}" data-public="{{.PublicFiles}}" data-private="{{.PrivateFiles}}" hidden></span>{{end}}
+<script>
+(function () {
+  var area = document.querySelector('[data-ctx-area]'), menu = document.getElementById('ctx-menu');
+  if (!area || !menu) return;
+  var base = {{.URL}}, it = null;
+  var $ = function (id) { return document.getElementById(id); };
+  function hide() { menu.hidden = true; }
+  // What the menu is for: a file, a folder, the open folder (the empty
+  // space inside one) or the top's empty space.
+  function about(el) {
+    var row = el && el.closest('[data-ctx]');
+    if (row) return { kind: row.dataset.ctx, d: row.dataset };
+    var cur = $('ctx-current');
+    return cur ? { kind: 'current', d: cur.dataset } : { kind: 'blank', d: {} };
+  }
+  function show(x, y, target) {
+    it = about(target);
+    menu.querySelectorAll('[data-on]').forEach(function (m) { m.hidden = m.getAttribute('data-on').split(' ').indexOf(it.kind) < 0; });
+    menu.querySelectorAll('a[data-act="open"]').forEach(function (a) {
+      a.href = it.kind === 'folder' ? base + '?folder=' + encodeURIComponent(it.d.id) : it.kind === 'file' ? base + '/file/' + encodeURIComponent(it.d.id) : '#';
+    });
+    menu.hidden = false;
+    var w = menu.offsetWidth, h = menu.offsetHeight;
+    menu.style.left = Math.max(8, Math.min(x, window.innerWidth - w - 8)) + 'px';
+    menu.style.top = Math.max(8, Math.min(y, window.innerHeight - h - 8)) + 'px';
+    var first = menu.querySelector('[role=menuitem]:not([hidden])'); if (first) first.focus({ preventScroll: true });
+  }
+  area.addEventListener('contextmenu', function (e) {
+    if (e.target.closest('input, textarea, select')) return;
+    e.preventDefault(); show(e.clientX, e.clientY, e.target);
+  });
+  document.addEventListener('click', function (e) {
+    var more = e.target.closest('[data-ctx-open]');
+    if (more) { e.preventDefault(); var b = more.getBoundingClientRect(); show(b.left, b.bottom + 4, more); return; }
+    var act = e.target.closest('#ctx-menu [data-act]');
+    hide();
+    if (act && it && act.getAttribute('data-act') !== 'open') run(act.getAttribute('data-act'));
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hide(); });
+  window.addEventListener('scroll', hide, true); window.addEventListener('resize', hide);
+  function fill(dlg, d) {
+    dlg.querySelectorAll('[data-fill="name"]').forEach(function (n) { n.textContent = d.name || ''; });
+    dlg.querySelectorAll('[data-fill="counts"]').forEach(function (n) { n.textContent = n.getAttribute('data-words').replace('%s', d.public || 0).replace('%s', d.private || 0); });
+    dlg.querySelectorAll('form[data-action]').forEach(function (f) { f.setAttribute('action', f.getAttribute('data-action') + encodeURIComponent(d.id) + (f.getAttribute('data-suffix') || '')); });
+  }
+  function run(act) {
+    var d = it.d, folder = it.kind === 'folder' || it.kind === 'current';
+    if (act === 'props' && !folder) {
+      var fp = $('file-props'); fill(fp, d);
+      ['kind', 'mime', 'size', 'dims', 'updated'].forEach(function (k) {
+        var row = fp.querySelector('[data-row="' + k + '"]'); row.hidden = !d[k]; row.querySelector('dd').textContent = d[k] || '';
+      });
+      fp.querySelectorAll('[data-access]').forEach(function (n) { n.hidden = n.getAttribute('data-access') !== d.visibility; });
+      var link = fp.querySelector('[data-row="link"]'); link.hidden = !d.url; link.querySelector('input').value = d.url || '';
+      var pic = fp.querySelector('.props-pic'); pic.hidden = !d.thumb; pic.querySelector('img').src = d.thumb || '';
+      fp.querySelector('[data-fill="page"]').href = base + '/file/' + encodeURIComponent(d.id);
+      fp.querySelector('[data-fill="raw"]').href = base + '/file/' + encodeURIComponent(d.id) + '/open';
+      fp.showModal(); return;
+    }
+    if (act === 'props') {
+      var p = $('folder-props'); fill(p, d);
+      p.querySelectorAll('[data-access]').forEach(function (n) { n.hidden = n.getAttribute('data-access') !== (d.visibility || 'none'); });
+      var when = p.querySelector('[data-row="updated"]'); when.hidden = !d.updated; when.querySelector('dd').textContent = d.updated || '';
+      p.querySelector('input[name=name]').value = d.name || ''; p.querySelector('select[name=move_to]').value = '';
+      p.querySelectorAll('select[name=move_to] option').forEach(function (o) { o.disabled = o.value === d.id; });
+      p.showModal(); return;
+    }
+    if (act === 'share' && folder) {
+      var s = $('folder-share'); fill(s, d);
+      s.querySelector('select[name=visibility]').value = d.visibility || 'none'; s.querySelector('input[name=apply]').checked = false;
+      s.showModal(); return;
+    }
+    if (act === 'share') {
+      var f = $('file-share'), pub = d.visibility === 'public'; fill(f, d);
+      f.querySelectorAll('[data-when]').forEach(function (n) { n.hidden = (n.getAttribute('data-when') === 'public') !== pub; });
+      f.querySelector('[data-fill="url"]').value = d.url || '';
+      f.querySelector('[data-fill="open"]').href = base + '/file/' + encodeURIComponent(d.id) + '/open';
+      f.querySelector('input[name=visibility]').value = pub ? 'private' : 'public';
+      f.showModal(); return;
+    }
+    if (act === 'delete') {
+      var del = $('ctx-delete');
+      if (!window.confirm(del.getAttribute('data-ask').replace('%s', d.name))) return;
+      del.setAttribute('action', del.getAttribute('data-action') + encodeURIComponent(d.id) + del.getAttribute('data-suffix')); del.submit();
+    }
+  }
+  document.querySelectorAll('form[data-ask]').forEach(function (f) {
+    if (f.id === 'ctx-delete') return;
+    f.addEventListener('submit', function (e) { if (!window.confirm(f.getAttribute('data-ask').replace('%s', it ? it.d.name : ''))) e.preventDefault(); });
+  });
+  var copy = document.querySelector('[data-copy-link]');
+  if (copy) copy.addEventListener('click', function () {
+    var input = document.querySelector('#file-share [data-fill="url"]'); input.select();
+    var done = function () { var t = copy.lastChild.textContent; copy.lastChild.textContent = copy.getAttribute('data-copied'); setTimeout(function () { copy.lastChild.textContent = t; }, 1500); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(input.value).then(done, function () { document.execCommand('copy'); done(); }); else { document.execCommand('copy'); done(); }
+  });
+})();
+</script>
 {{end}}
 
 <script type="application/json" id="upload-words">{{.UploadWords}}</script>
@@ -112,7 +338,7 @@
 (function () {
   var form = document.getElementById('upload');
   if (!form || !window.fetch || !window.FormData) return;
-  var api = form.dataset.api, max = Number(form.dataset.max), token = form.dataset.csrf;
+  var api = form.dataset.api, max = Number(form.dataset.max), token = form.dataset.csrf, narrowed = {{if .Narrowed}}true{{else}}false{{end}};
   var list = document.getElementById('uploads'), input = form.querySelector('input[type=file]'), button = form.querySelector('button');
   var W = JSON.parse(document.getElementById('upload-words').textContent || '{}');
   function say(m) { return (W.messages && W.messages[m]) || m; }
@@ -150,7 +376,9 @@
       fd.append('visibility', vis);
       fd.append('rename', '1');
       fd.append('file', file, file.name);
-      done = send('POST', api + '/files', { 'Accept': 'application/json', 'X-CSRF-Token': token }, fd, r);
+      // Someone with some folders only sends the form to the dashboard's own
+      // address, which reads where the file goes; api/ cannot for a form.
+      done = send('POST', narrowed ? form.getAttribute('action') : api + '/files', { 'Accept': 'application/json', 'X-CSRF-Token': token }, fd, r);
     } else {
       // Straight to the storage: reserve, send the bytes, complete.
       r.note.textContent = W.direct;
@@ -173,7 +401,11 @@
     list.textContent = '';
     var folder = form.elements.folder_id.value, vis = form.elements.visibility.value, all = true;
     files.reduce(function (p, f) { return p.then(function () { return one(f, folder, vis).then(function (ok) { all = all && ok; }); }); }, Promise.resolve())
-      .then(function () { if (all) location.href = form.dataset.done; else { button.disabled = false; input.value = ''; } });
+      .then(function () {
+        // In a popup (the picker) the page stays one: its marks go along.
+        var done = form.dataset.done, cur = new URLSearchParams(location.search);
+        ['frame', 'pick'].forEach(function (k) { if (cur.get(k)) done += (done.indexOf('?') < 0 ? '?' : '&') + k + '=' + encodeURIComponent(cur.get(k)); });
+        if (all) location.href = done; else { button.disabled = false; input.value = ''; } });
   });
   ['dragenter', 'dragover'].forEach(function (t) { form.addEventListener(t, function (e) { e.preventDefault(); form.classList.add('over'); }); });
   ['dragleave', 'drop'].forEach(function (t) { form.addEventListener(t, function (e) { e.preventDefault(); form.classList.remove('over'); }); });
@@ -184,4 +416,15 @@
   });
 })();
 </script>
+{{end}}
+
+{{/* A file's row in the tree table: dict "f" (FileItem) "root" "depth". */}}
+{{define "file-row"}}
+  <tr {{if not .root.Pick}}data-ctx="file" data-id="{{.f.ID}}" data-name="{{.f.Name}}" data-visibility="{{.f.Visibility}}" data-url="{{if .f.Public}}{{.f.URL}}{{end}}" data-size="{{size .f.Size .root.L}}" data-kind="{{.root.L.T (index .root.KindTitles .f.Kind)}}" data-mime="{{.f.Mime}}" data-dims="{{if .f.Width}}{{.f.Width}}×{{.f.Height}}{{end}}" data-updated="{{.f.UpdatedAt.Format "2006-01-02 15:04"}}" data-thumb="{{.f.Thumb}}"{{end}}>
+    <td><span class="tree-cell" style="--depth: {{.depth}}"><span class="twist none"></span>{{if .f.Thumb}}<img class="thumb" src="{{.f.Thumb}}" alt="" loading="lazy" decoding="async">{{else}}<span class="kind {{.f.Kind}} small" title="{{.root.L.T (index .root.KindTitles .f.Kind)}}">{{icon .f.Icon}}</span>{{end}}<a href="{{.root.URL}}/file/{{.f.ID}}" {{if .root.Pick}}data-pick-name="{{.f.Name}}" data-pick-image="{{if .f.IsImage}}1{{end}}" data-pick-url="{{if .f.Public}}{{.f.URL}}{{end}}"{{end}}>{{.f.Name}}</a>{{if .f.Width}} <span class="muted small">{{.f.Width}}×{{.f.Height}}</span>{{end}}</span></td>
+    <td class="muted">{{size .f.Size .root.L}}</td>
+    <td class="muted">{{.root.L.T (index .root.KindTitles .f.Kind)}}</td>
+    <td>{{template "access-chip" (dict "v" .f.Visibility "L" .root.L)}}</td>
+    <td class="muted">{{.f.UpdatedAt.Format "2006-01-02 15:04"}}</td>
+  </tr>
 {{end}}

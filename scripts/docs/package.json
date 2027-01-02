@@ -1,0 +1,14 @@
+{
+  "name": "luna-dashboard-docs-pictures",
+  "private": true,
+  "type": "module",
+  "description": "The pictures of the dashboard's guides: the architecture diagram and the screenshots.",
+  "scripts": {
+    "architecture": "node architecture.mjs",
+    "screenshots": "bash run.sh",
+    "all": "node architecture.mjs && bash run.sh"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.49.0"
+  }
+}

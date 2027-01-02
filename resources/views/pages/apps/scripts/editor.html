@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="{{.Lang.Code}}" data-theme="{{.Theme}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="{{if eq .Theme "system"}}light dark{{else}}{{.Theme}}{{end}}">
+  <title>{{.Script.Name}} · {{.L.T "Scripting"}} · {{.App}}</title>
+  {{template "theme" .}}
+  {{template "styles" .}}
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+    body { display: flex; flex-direction: column; font: 14px/1.5 var(--font); background: var(--bg); color: var(--text); }
+    /* The bar is the theme's primary colour, and everything on it is the colour the theme pairs with it
+       (white on the light theme's blue, near-black on the dark theme's light blue): 4.5:1 and more. */
+    .ls-bar { display: flex; gap: 8px; align-items: center; padding: 0 12px 0 8px; height: 48px; flex: none; position: relative; z-index: 2;
+      background: var(--primary); color: var(--on-primary); box-shadow: var(--shadow-4); --ls-line: color-mix(in srgb, var(--on-primary) 55%, transparent); }
+    .ls-bar > a, .ls-bar > button { color: inherit; text-decoration: none; background: none; border: 1px solid var(--ls-line); box-shadow: none;
+      border-radius: 4px; padding: 0 12px; height: 36px; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; flex: none;
+      font: 500 13px/1 var(--font); letter-spacing: .02em; text-transform: uppercase; cursor: pointer; min-width: 0; }
+    .ls-bar > a.back { border: 0; text-transform: none; font-size: 14px; padding: 0 10px; }
+    .ls-bar > a:hover, .ls-bar > button:hover { background: color-mix(in srgb, var(--on-primary) 14%, transparent); border-color: var(--on-primary); }
+    .ls-bar > a:focus-visible, .ls-bar > button:focus-visible, .ls-bar .toggle a:focus-visible { outline: 2px solid var(--on-primary); outline-offset: 2px; }
+    .ls-bar > button.main { background: var(--on-primary); color: var(--primary); border-color: var(--on-primary); }
+    .ls-bar > button.main:hover { background: var(--on-primary); opacity: .88; }
+    .ls-bar > button[disabled] { opacity: .55; cursor: default; }
+    .ls-bar > button[hidden] { display: none; }
+    .ls-bar svg.i { width: 18px; height: 18px; fill: currentColor; }
+    .ls-bar .title { font-size: 18px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .ls-bar .state { font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--ls-line); white-space: nowrap; }
+    .ls-bar .spacer { flex: 1; }
+    .ls-bar .status { font-size: 12px; max-width: 44ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ls-bar .status.error { background: #b71c1c; color: #fff; padding: 3px 8px; border-radius: 4px; }
+    .ls-bar .toggle { display: inline-flex; border: 1px solid var(--ls-line); border-radius: 4px; overflow: hidden; height: 36px; box-sizing: border-box; flex: none; }
+    .ls-bar .toggle a { color: inherit; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; min-width: 34px; padding: 0 8px; font: 500 11px/1 var(--font); }
+    .ls-bar .toggle a + a { border-left: 1px solid var(--ls-line); }
+    .ls-bar .toggle a[aria-current="true"] { background: var(--on-primary); color: var(--primary); }
+    .ls-bar .toggle svg { width: 16px; height: 16px; fill: currentColor; }
+    .ls-note { flex: none; padding: 6px 12px; background: var(--warn-bg); color: var(--warn-text); font-size: 13px; }
+    #ls-canvas { flex: 1; min-height: 0; position: relative; }
+    #ls-panel { flex: 0 0 34%; min-height: 120px; max-height: 50%; border-top: 1px solid var(--divider); background: var(--paper); --luna-divider: var(--divider); }
+    #ls-panel[hidden] { display: none; }
+    #ls-triggers { width: min(44rem, calc(100vw - 32px)); }
+    .ls-trigger { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--divider); }
+    .ls-trigger:first-child { border-top: 0; }
+    .ls-trigger .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .ls-trigger input { flex: 1; min-width: 14rem; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    #ls-versions { width: min(40rem, calc(100vw - 32px)); }
+    .ls-version { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--divider); }
+    .ls-version:first-child { border-top: 0; }
+    .ls-version .when { flex: 1; min-width: 10rem; }
+    #ls-scopes { margin: 0; padding-left: 1.2em; }
+    #ls-test textarea { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; min-height: 9em; }
+    form.danger { margin: 0; padding: 0 24px 24px; }
+  </style>
+</head>
+<body>
+  <div class="ls-bar">
+    <a class="back" href="/scripts?project={{.Application.PublicID}}">← {{.L.T "Scripting"}}</a>
+    <span class="title" id="ls-title">{{.Script.Name}}</span>
+    <span class="state" id="ls-state"></span>
+    <span class="spacer"></span>
+    <span class="status" id="ls-status" role="status"></span>
+    {{if .Run}}
+    <a href="{{.Home}}">{{icon "edit"}}{{.L.T "Edit the script"}}</a>
+    {{else}}
+    <button type="button" id="ls-save" title="Ctrl+S" {{if not ($.Grants.Can $.Application.PublicID "scripts" "edit")}}disabled{{end}}>{{.L.T "Save"}}</button>
+    <button type="button" id="ls-test-open" title="{{.L.T "Run the draft now and see what every step does"}}">{{icon "play_arrow"}}{{.L.T "Test run"}}</button>
+    <button type="button" id="ls-activate" class="main" {{if not ($.Grants.Can $.Application.PublicID "scripts" "publish")}}disabled{{end}} title="{{.L.T "Publish the draft: its triggers start this version"}}">{{.L.T "Activate"}}</button>
+    <button type="button" id="ls-pause" hidden {{if not ($.Grants.Can $.Application.PublicID "scripts" "publish")}}disabled{{end}} title="{{.L.T "Stop the triggers; the published version stays"}}">{{.L.T "Pause"}}</button>
+    <button type="button" id="ls-versions-open" title="{{.L.T "The versions that were published: go back to one, or take one as the draft"}}">{{.L.T "Versions"}}</button>
+    <button type="button" id="ls-triggers-open" title="{{.L.T "The addresses of the webhooks, the schedules and the events of the active version"}}">{{.L.T "What starts it"}}</button>
+    <button type="button" data-dialog="ls-settings" title="{{.L.T "Name, time limit, attempts"}}" aria-label="{{.L.T "Settings"}}">{{icon "settings"}}</button>
+    {{end}}
+    <a href="{{.Home}}/runs">{{icon "history"}}{{.L.T "Runs"}}</a>
+    {{template "prefs" .}}
+  </div>
+  {{if .Run}}<div class="ls-note" id="ls-note"></div>{{end}}
+  <div id="ls-canvas"></div>
+  <div id="ls-panel" hidden></div>
+
+  {{if not .Run}}
+  <dialog id="ls-test" aria-labelledby="ls-test-title">
+    <form method="dialog" class="dialog-form" id="ls-test-form">
+      <h2 id="ls-test-title">{{.L.T "Test run"}}</h2>
+      <p class="muted">{{.L.T "The draft runs now, as it is on the screen (it is saved first). Nothing is queued, but the steps are real: a request is sent, an email goes out."}}</p>
+      <label>{{.L.T "Start at"}}<select id="ls-test-trigger"></select></label>
+      <label>{{.L.T "Data the trigger got (JSON; empty: the trigger's own sample)"}}
+        <textarea id="ls-test-data" spellcheck="false" placeholder='{ "email": "ann@example.com" }'></textarea>
+        <span class="error" id="ls-test-error" hidden></span></label>
+      <div class="dialog-actions"><button type="button" class="text" data-close>{{.L.T "Cancel"}}</button><button type="submit">{{.L.T "Run"}}</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="ls-triggers" aria-labelledby="ls-triggers-title">
+    <div class="dialog-form">
+      <h2 id="ls-triggers-title">{{.L.T "What starts it"}}</h2>
+      <p class="muted">{{.L.T "The triggers of the version that is active. A change of a trigger in the draft takes effect when you activate it."}}</p>
+      <div id="ls-triggers-list"></div>
+      <div class="dialog-actions"><button type="button" class="text" data-close>{{.L.T "Close"}}</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="ls-versions" aria-labelledby="ls-versions-title">
+    <div class="dialog-form">
+      <h2 id="ls-versions-title">{{.L.T "Versions"}}</h2>
+      <p class="muted">{{.L.T "Every activation of a changed draft publishes a version. The triggers start the active one; the newest are kept."}}</p>
+      <div id="ls-versions-list"></div>
+      <div class="dialog-actions"><button type="button" class="text" data-close>{{.L.T "Close"}}</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="ls-settings" aria-labelledby="ls-settings-title" {{if .OpenSettings}}data-open{{end}}>
+    <form method="post" action="{{.Home}}" class="dialog-form" id="ls-settings-form">
+      {{.CSRFField}}
+      <input type="hidden" name="version" id="ls-version" value="{{.Script.Version}}">
+      <h2 id="ls-settings-title">{{.L.T "Settings of the script"}}</h2>
+      <label>{{.L.T "Name"}}<input name="name" value="{{index .Form "name"}}" maxlength="120" required>
+        {{with .Errors}}{{template "error" index . "name"}}{{end}}</label>
+      <label>{{.L.T "Description"}}<input name="description" value="{{index .Form "description"}}" maxlength="2000">
+        {{with .Errors}}{{template "error" index . "description"}}{{end}}</label>
+      <label>{{.L.T "Time limit of a run, seconds"}}<input name="timeout" type="number" min="1" value="{{index .Form "timeout"}}" required>
+        {{with .Errors}}{{template "error" index . "timeout"}}{{end}}</label>
+      <label>{{.L.T "Attempts when a run fails (1: no retries)"}}<input name="attempts" type="number" min="1" max="10" value="{{index .Form "attempts"}}" required>
+        {{with .Errors}}{{template "error" index . "attempts"}}{{end}}</label>
+      <p class="muted">{{.L.T "A retry runs the whole script again: a step that already sent something sends it twice."}}</p>
+      <div id="ls-scopes-box" hidden><p class="muted">{{.L.T "The saved draft reaches in this project:"}}</p><ul id="ls-scopes" class="muted"></ul></div>
+      <div class="dialog-actions"><button type="button" class="text" data-close>{{.L.T "Cancel"}}</button><button>{{.L.T "Save"}}</button></div>
+    </form>
+{{if $.Grants.Can $.Application.PublicID "scripts" "manage"}}    <form method="post" action="{{.Home}}/delete" class="danger" onsubmit="return confirm({{.L.T "Delete the script with its versions and runs? This cannot be undone."}})">
+      {{.CSRFField}}<button class="text danger">{{icon "delete"}}{{.L.T "Delete the script"}}</button>
+    </form>{{end}}
+  </dialog>
+  {{end}}
+
+  <script type="application/json" id="ls-config">{{.Config}}</script>
+  <script src="{{.Bundle}}"></script>
+  <script>
+  (function () {
+    var cfg = JSON.parse(document.getElementById('ls-config').textContent);
+    var $ = function (id) { return document.getElementById(id); };
+    var w = function (s) { return cfg.words[s] || s; };
+    var status = $('ls-status');
+    function say(text, isError) {
+      status.textContent = text || '';
+      status.title = text || '';
+      status.classList.toggle('error', !!isError);
+    }
+    // Dialogs, as in the dashboard's layout.
+    document.addEventListener('click', function (e) {
+      var d = e.target.closest('[data-dialog]');
+      if (d) { var dlg = $(d.getAttribute('data-dialog')); if (dlg) dlg.showModal(); }
+      var c = e.target.closest('[data-close]');
+      if (c) c.closest('dialog').close();
+    });
+    var again = document.querySelector('dialog[data-open]');
+    if (again) again.showModal();
+
+    var state = null;
+    function onState(s) {
+      state = s;
+      $('ls-title').textContent = s.name;
+      var text = w(s.status === 'active' ? 'Active' : s.status === 'paused' ? 'Paused' : 'Draft');
+      if (s.dirty) text += ' · ' + w('unsaved changes');
+      else if (s.status !== 'draft' && s.changed) text += ' · ' + w('not published');
+      $('ls-state').textContent = text;
+      if (cfg.run) return;
+      $('ls-version').value = s.version;
+      $('ls-save').disabled = !s.dirty;
+      // Active and unchanged: the only thing left is to pause it.
+      var live = s.status === 'active' && !s.changed && !s.dirty;
+      $('ls-activate').hidden = live;
+      $('ls-pause').hidden = s.status !== 'active';
+    }
+
+    LunaScripting.mount({
+      container: '#ls-canvas', panel: '#ls-panel', api: cfg.api, script: cfg.script, run: cfg.run || undefined,
+      lang: cfg.lang, theme: cfg.theme, words: cfg.words, status: say, onState: onState,
+      onClose: function () { location.href = cfg.back; },
+      headers: function () { return { 'X-CSRF-Token': cfg.csrf }; }
+    }).then(function (ed) {
+      if (cfg.run) {
+        var r = ed.run;
+        $('ls-note').textContent = (r.version != null ? w('Run of version %s').replace('%s', r.version) : w('Test run of the draft') + '. ' + w('The draft may have changed since this run.')) +
+          ' · ' + new Date(r.created_at).toLocaleString(cfg.lang) + ' · ' + w('run:' + r.status) + (r.error ? ': ' + r.error : '');
+        return;
+      }
+      $('ls-save').addEventListener('click', function () { ed.save(); });
+      document.addEventListener('keydown', function (e) {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (ed.dirty) ed.save(); }
+      });
+      $('ls-activate').addEventListener('click', function () { ed.activate(); });
+      $('ls-pause').addEventListener('click', function () { ed.pause(); });
+      // The settings form reloads the page: the graph is saved first.
+      $('ls-settings-form').addEventListener('submit', function (e) {
+        if (!ed.dirty) return;
+        e.preventDefault();
+        var form = e.target;
+        ed.save().then(function (ok) { if (ok) { $('ls-version').value = ed.script.version; form.submit(); } else $('ls-settings').close(); });
+      });
+
+      // What starts the script: the triggers of the active version.
+      function el(tag, attrs, kids) {
+        var e = document.createElement(tag);
+        Object.keys(attrs || {}).forEach(function (k) { if (k === 'text') e.textContent = attrs[k]; else e.setAttribute(k, attrs[k]); });
+        (kids || []).forEach(function (k) { e.append(k); });
+        return e;
+      }
+      function showTriggers() {
+        var box = $('ls-triggers-list');
+        ed.call('GET', cfg.script + '/triggers').then(function (res) {
+          box.replaceChildren();
+          if (!res.triggers.length) { box.append(el('p', { text: w('Nothing starts this script by itself yet. Add a trigger — a webhook, a Luna event or a schedule — and activate the script.') })); return; }
+          res.triggers.forEach(function (t) {
+            var facts = [], row = el('div', { class: 'row' });
+            var item = el('div', { class: 'ls-trigger' }, [el('strong', { text: w('trigger:trigger.' + t.kind) + (t.enabled ? '' : ' — ' + w('off while the script is paused')) })]);
+            if (t.kind === 'webhook') {
+              var input = el('input', { readonly: '', value: t.url, 'aria-label': w('Address') });
+              var copy = el('button', { type: 'button', class: 'outlined', text: w('Copy') });
+              copy.addEventListener('click', function () { navigator.clipboard.writeText(t.url).then(function () { copy.textContent = w('Copied'); }, function () { input.select(); }); });
+              var fresh = el('button', { type: 'button', class: 'text', text: w('New address') });
+              fresh.addEventListener('click', function () {
+                if (!confirm(w('Give this webhook a new address? The old one stops working at once.'))) return;
+                ed.call('POST', cfg.script + '/triggers/' + t.id + '/token').then(showTriggers, function (err) { say(err.message, true); });
+              });
+              row.append(input, copy, fresh);
+              facts.push(w('Method') + ': ' + (t.method === 'ANY' ? w('any') : t.method), w(t.respond === 'node' ? 'answers from the script' : 'answers at once'));
+              if (t.signed) facts.push(w('calls must be signed'));
+            } else if (t.kind === 'schedule') {
+              row.append(el('code', { text: t.cron }));
+              facts.push(w('Time zone') + ': ' + t.tz);
+            } else {
+              row.append(el('span', { text: w(t.event === 'forms.submission.created' ? 'A form was submitted' : t.event === 'auth.user.created' ? 'A user signed up' : t.event === 'auth.user.login' ? 'A user logged in' : t.event === 'files.file.created' ? 'A file was added' : t.event === 'pages.page.published' ? 'A page was published' : t.event === 'scripts.run.failed' ? 'A run failed' : t.event === 'mail.message.received' ? 'A letter came' : t.event) }));
+              if (t.event === 'mail.message.received') facts.push(t.filter ? w('only letters to +%s').replace('%s', t.filter) : w('every letter'));
+              else facts.push(t.filter ? w('only for %s').replace('%s', t.filter) : (t.event.indexOf('forms.') === 0 ? w('every form') : ''));
+            }
+            item.append(row, el('span', { class: 'muted', text: facts.filter(Boolean).join(' · ') }));
+            box.append(item);
+          });
+        }, function (err) { box.replaceChildren(el('p', { class: 'error', text: err.message })); });
+      }
+      $('ls-triggers-open').addEventListener('click', function () { $('ls-triggers-list').replaceChildren(); $('ls-triggers').showModal(); showTriggers(); });
+
+      // The published versions: go back to one, or take one as the draft.
+      function fail(err) { say(err.message, true); $('ls-versions').close(); }
+      function showVersions() {
+        var box = $('ls-versions-list');
+        ed.call('GET', cfg.script + '/versions').then(function (res) {
+          box.replaceChildren();
+          if (!res.versions.length) { box.append(el('p', { text: w('Nothing is published yet: activate the script and its first version appears here.') })); return; }
+          res.versions.forEach(function (v) {
+            var row = el('div', { class: 'ls-version' }, [
+              el('strong', { text: w('Version %s').replace('%s', v.number) }),
+              el('span', { class: 'when muted', text: new Date(v.created_at).toLocaleString(cfg.lang) })]);
+            if (v.active && state.status === 'active') row.append(el('span', { class: 'chip ok', text: w('runs now') }));
+            else {
+              var run = el('button', { type: 'button', class: 'outlined', text: w('Make it run') });
+              run.addEventListener('click', function () {
+                if (!confirm(w('The triggers will start version %s from now on. The draft stays as it is.').replace('%s', v.number))) return;
+                ed.call('POST', cfg.script + '/activate', { version: v.number }).then(function () { location.reload(); }, fail);
+              });
+              row.append(run);
+            }
+            var take = el('button', { type: 'button', class: 'text', text: w('Take as the draft') });
+            take.addEventListener('click', function () {
+              if (!confirm(w('Replace the draft with version %s? What is in the draft now is lost unless it was published.').replace('%s', v.number))) return;
+              ed.call('GET', cfg.script + '/versions/' + v.number).then(function (full) {
+                return ed.call('PUT', cfg.script, { graph: full.graph }, { 'If-Match': '"' + ed.script.version + '"' });
+              }).then(function () { location.reload(); }, fail);
+            });
+            row.append(take);
+            box.append(row);
+          });
+        }, function (err) { box.replaceChildren(el('p', { class: 'error', text: err.message })); });
+      }
+      $('ls-versions-open').addEventListener('click', function () { $('ls-versions-list').replaceChildren(); $('ls-versions').showModal(); showVersions(); });
+
+      // What of the project's data the saved draft reaches (its Luna nodes).
+      document.querySelector('[data-dialog="ls-settings"]').addEventListener('click', function () {
+        var scopes = ed.script.scopes || [], list = $('ls-scopes');
+        list.replaceChildren();
+        scopes.forEach(function (sc) { list.append(el('li', { text: w('scope:' + sc) })); });
+        $('ls-scopes-box').hidden = !scopes.length;
+      });
+
+      // The test run: where to start, and with what.
+      var key = 'luna-scripts-test:' + cfg.script;
+      $('ls-test-open').addEventListener('click', function () {
+        var sel = $('ls-test-trigger');
+        var live = (state.triggers || []).filter(function (t) { return !t.disabled; });
+        sel.replaceChildren();
+        live.forEach(function (t) {
+          var o = document.createElement('option');
+          o.value = t.node;
+          o.textContent = (t.title || w('trigger:' + t.type)) + (live.length > 1 ? ' (' + t.node + ')' : '');
+          sel.append(o);
+        });
+        sel.closest('label').hidden = live.length < 2;
+        try { var saved = JSON.parse(localStorage.getItem(key) || '{}'); $('ls-test-data').value = saved.data || ''; if (saved.trigger) sel.value = saved.trigger; } catch (e) {}
+        $('ls-test-error').hidden = true;
+        $('ls-test').showModal();
+      });
+      $('ls-test-form').addEventListener('submit', function (e) {
+        var text = $('ls-test-data').value.trim(), data;
+        if (text) {
+          try { data = JSON.parse(text); } catch (err) {
+            e.preventDefault();
+            $('ls-test-error').textContent = w('The data is not JSON.') + ' ' + err.message;
+            $('ls-test-error').hidden = false;
+            return;
+          }
+        }
+        var trigger = $('ls-test-trigger').value;
+        try { localStorage.setItem(key, JSON.stringify({ data: text, trigger: trigger })); } catch (e2) {}
+        ed.test(trigger, data);
+      });
+    }).catch(function (err) { say(err.message, true); });
+  })();
+  </script>
+</body>
+</html>

@@ -42,3 +42,8 @@ The answer is JSON with `html`, `css`, `title` and `seo`: put them into your own
 - Let people register and sign in to your app: [End users](/docs/users).
 - Store images and documents: [Files](/docs/files).
 - Edit a site on your own computer: [Luna Studio](/docs/luna-studio).
+- Make things happen by themselves — a letter when a form is sent, a report every morning: [Scripting](/docs/scripting).
+- Read and answer the project's mail: [Messages](/docs/messages).
+- Keep keys and passwords of other services: [Vault](/docs/vault).
+- Work on a project with other people: [Sharing and teams](/docs/sharing-and-teams).
+- See how the parts of Luna fit together: [How Luna is built](/docs/architecture).

@@ -1,0 +1,22 @@
+{{define "title"}}{{.L.T "A new password"}} · {{.App}}{{end}}
+{{define "content"}}
+<h1>{{.L.T "A new password"}}</h1>
+{{if .Invalid}}
+<p class="alert" role="alert">{{.L.T "This link no longer works: it was used already, or more than an hour has passed."}}</p>
+<p><a href="/password/forgot">{{.L.T "Ask for a new link"}}</a></p>
+{{else}}
+<form class="card" method="post" action="/password/reset/{{.Token}}">
+  {{.CSRFField}}
+  <label>{{.L.T "New password"}}
+    <input name="password" type="password" required autofocus minlength="8" autocomplete="new-password">
+    {{with .Errors}}{{template "error" index . "password"}}{{end}}
+  </label>
+  <label>{{.L.T "Confirm password"}}
+    <input name="password_confirmation" type="password" required autocomplete="new-password">
+    {{with .Errors}}{{template "error" index . "password_confirmation"}}{{end}}
+  </label>
+  <p class="muted">{{.L.T "After this every device signed in to the account is signed out."}}</p>
+  <button>{{.L.T "Set the password"}}</button>
+</form>
+{{end}}
+{{end}}

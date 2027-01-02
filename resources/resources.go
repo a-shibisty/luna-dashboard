@@ -34,6 +34,28 @@ var editor embed.FS
 // Editor holds the editor's files by name (grapes.min.js, manifest.json…).
 var Editor fs.FS = sub(editor, "editor")
 
+// scripting is the script editor's bundle (blueprintsjs with the flow
+// plugin, see scripting/README.md).
+//
+//go:embed scripting/*.js scripting/manifest.json
+var scripting embed.FS
+
+// Scripting holds the script editor's files by name.
+var Scripting fs.FS = sub(scripting, "scripting")
+
+// site are the scripts the dashboard's own pages load: co2.js is
+// grapesjs-co2's standalone runtime (the carbon badge at the bottom of the
+// pages; the same file luna-pages serves to the sites, see its
+// app/render/runtime/VERSION).
+//
+// The guides' pictures (screenshots, the architecture diagram) lie there too.
+//
+//go:embed site/*.js site/*.webp site/*.svg
+var siteFiles embed.FS
+
+// Site holds the dashboard's own scripts and pictures by name.
+var Site fs.FS = sub(siteFiles, "site")
+
 func sub(f fs.FS, dir string) fs.FS {
 	s, err := fs.Sub(f, dir)
 	if err != nil {

@@ -90,6 +90,34 @@ func (f *fakePages) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			items = []map[string]any{}
 		}
 		reply(w, 200, map[string]any{"items": items})
+	case path == "editor/pages/order" && r.Method == "POST" && f.pages != nil:
+		var in struct {
+			Items []struct {
+				ID       string  `json:"id"`
+				ParentID *string `json:"parent_id"`
+				Position int     `json:"position"`
+			} `json:"items"`
+		}
+		_ = json.Unmarshal(body, &in)
+		for _, it := range in.Items {
+			if it.ParentID != nil && *it.ParentID == "refuse" {
+				reply(w, 422, map[string]any{"error": "The given data was invalid.", "errors": map[string][]string{"items": {"A page cannot be under itself."}}})
+				return
+			}
+		}
+		for _, it := range in.Items {
+			for _, p := range f.pages[parts[0]] {
+				if p["id"] == it.ID {
+					p["position"] = it.Position
+					if it.ParentID == nil {
+						delete(p, "parent_id")
+					} else {
+						p["parent_id"] = *it.ParentID
+					}
+				}
+			}
+		}
+		w.WriteHeader(204)
 	case f.pages != nil && len(parts) >= 4 && parts[1] == "editor" && parts[2] == "pages":
 		// One page (data records): title, address, data_of, publish, delete.
 		app, id := parts[0], parts[3]
@@ -111,6 +139,27 @@ func (f *fakePages) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				e["status"] = "published"
 			}
 			reply(w, 200, f.pages[app][at])
+		case len(parts) == 5 && parts[4] == "values" && r.Method == "PUT" && at >= 0:
+			var in struct {
+				Values map[string]any `json:"values"`
+			}
+			_ = json.Unmarshal(body, &in)
+			vals, _ := f.pages[app][at]["values"].(map[string]any)
+			if vals == nil {
+				vals = map[string]any{}
+			}
+			for k, v := range in.Values {
+				if v == nil {
+					delete(vals, k)
+				} else {
+					vals[k] = v
+				}
+			}
+			f.pages[app][at]["values"] = vals
+			w.WriteHeader(204)
+		case len(parts) == 6 && parts[4] == "values" && parts[5] == "publish" && r.Method == "POST" && at >= 0:
+			f.pages[app][at]["values_live"] = true
+			reply(w, 200, map[string]bool{"live": true})
 		case len(parts) > 4 || (at < 0 && r.Method != "PUT"):
 			reply(w, 404, map[string]string{"error": "Not found."})
 		case r.Method == "GET":
@@ -142,6 +191,19 @@ func (f *fakePages) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			items = append(items, t)
 		}
 		reply(w, 200, map[string]any{"items": items})
+	case strings.HasPrefix(path, "content/templates/") && r.Method == "PUT":
+		var in map[string]any
+		_ = json.Unmarshal(body, &in)
+		t := f.templates[parts[3]]
+		if t == nil {
+			t = map[string]any{"id": parts[3], "version": 0, "updated_at": "2026-11-11T10:00:00Z"}
+			f.templates[parts[3]] = t
+		}
+		t["name"], t["fields"] = in["name"], in["fields"]
+		reply(w, 200, t)
+	case strings.HasPrefix(path, "content/templates/") && r.Method == "DELETE":
+		delete(f.templates, parts[3])
+		w.WriteHeader(204)
 	case strings.HasPrefix(path, "content/templates/") && r.Method == "GET":
 		if t, ok := f.templates[parts[3]]; ok {
 			reply(w, 200, t)
@@ -350,7 +412,7 @@ func TestPagesWithoutLunaPages(t *testing.T) {
 	c := developer(t, apptest.New(t, newApp(t)), "ann@example.com")
 	id := createApp(t, c, "Shop")
 	c.Get("/apps/" + id + "/pages").AssertStatus(http.StatusBadGateway).AssertSee("not connected")
-	c.Get("/apps/" + id + "/pages/entries").AssertStatus(http.StatusBadGateway).AssertSee("not connected")
+	c.Get("/apps/" + id + "/pages/entries?page=x").AssertStatus(http.StatusBadGateway).AssertSee("not connected")
 	c.GetJSON("/apps/" + id + "/pages/api/editor/pages").AssertStatus(http.StatusBadGateway)
 }
 
@@ -363,12 +425,14 @@ func TestEntryForms(t *testing.T) {
 	id := createApp(t, c, "Shop")
 	base := "/apps/" + id + "/pages/entries"
 
-	c.Get(base).AssertOK().AssertSee("No templates yet")
+	c.Get(base).AssertRedirect("/pages?project=" + id) // the list of a page's pages needs the page
 	tpl := "7c1f15c0-0000-4000-8000-000000000001"
 	pages.templates[tpl] = map[string]any{"id": tpl, "name": "Product", "version": 1, "updated_at": "2026-11-11T10:00:00Z", "fields": []map[string]any{
 		{"name": "title", "type": "text", "required": true},
 		{"name": "price", "type": "number", "format": "0.00"},
 		{"name": "photo", "type": "image"},
+		{"name": "manual", "type": "file"},
+		{"name": "shots", "type": "gallery"},
 		{"name": "buy", "type": "link"},
 		{"name": "in_stock", "type": "boolean", "default": true},
 		{"name": "color", "type": "select", "options": []string{"black", "white"}},
@@ -376,7 +440,6 @@ func TestEntryForms(t *testing.T) {
 		{"name": "about", "type": "richtext"},
 		{"name": "specs", "type": "list", "fields": []map[string]any{{"name": "name", "type": "text"}, {"name": "value", "type": "text"}}},
 	}}
-	c.Get(base).AssertOK().AssertSee("Product", "No entries yet", "New entry")
 
 	// An entry is a data record: no page has the template yet, nothing to show it.
 	c.Post(base, url.Values{"template": {tpl}, "name": {"Coffee grinder"}}).AssertUnprocessable().AssertSee("No page shows this template yet")
@@ -401,14 +464,15 @@ func TestEntryForms(t *testing.T) {
 	if pages.entries[k]["slug"] != "/products/big-kettle-2" {
 		t.Fatalf("slug %v", pages.entries[k]["slug"])
 	}
-	c.Post(base+"/"+k+"/delete", nil).AssertRedirect("/pages?project=" + id)
+	c.Post(base+"/"+k+"/delete", nil).AssertRedirect(base + "?page=" + owner + "&saved=deleted")
 	if pages.entries[k] != nil || len(pages.pages[id]) != 2 {
 		t.Fatal("the record's page or data stayed")
 	}
 	if v := string(pages.entries[eid]["values"].(map[string]json.RawMessage)["in_stock"]); v != "true" {
 		t.Fatalf("default in_stock = %s", v)
 	}
-	page := c.Get(entry).AssertOK().AssertSee("Coffee grinder", "/products/grinder", `name="v.title"`, `name="v.photo.url"`, `name="v.specs.0.name"`, "New item", `type="date"`, ">white</option>")
+	page := c.Get(entry).AssertOK().AssertSee("Coffee grinder", "/products/grinder", `name="v.title"`, `name="v.photo.url"`, `name="v.specs.0.name"`,
+		`name="v.manual.url"`, `name="v.manual.name"`, `href="/apps/`+id+`/files?pick=file"`, `name="v.shots.0.url"`, `data-gallery`, `href="/apps/`+id+`/files?pick=image"`, "New item", `type="date"`, ">white</option>")
 	ver := hiddenVersion.FindStringSubmatch(page.Text())[1]
 
 	// Save: every type, a list with an item to remove and the new row.
@@ -420,13 +484,19 @@ func TestEntryForms(t *testing.T) {
 		"v.specs.1.name": {"Weight"}, "v.specs.1.value": {"1 kg"}, "v.specs.1.remove": {"1"},
 		"v.specs.2.name": {"Warranty"}, "v.specs.2.value": {""},
 		"v.specs.3.name": {""}, "v.specs.3.value": {""},
+		"v.manual.url": {"https://cdn.example.com/manual.pdf"}, "v.manual.name": {"The manual"},
+		"v.shots.0.url": {"https://cdn.example.com/1.jpg"}, "v.shots.0.alt": {"Front"},
+		"v.shots.1.url": {"https://cdn.example.com/2.jpg"}, "v.shots.1.remove": {"1"},
+		"v.shots.2.url": {"/files/3.jpg"}, "v.shots.3.url": {""},
 	}
 	c.Post(entry, form).AssertRedirect(entry + "?saved=draft")
 	vals := pages.entries[eid]["values"].(map[string]json.RawMessage)
 	want := map[string]string{
 		"title": `"Grinder"`, "price": `49.5`, "photo": `{"alt":"A grinder","url":"https://cdn.example.com/g.jpg"}`,
 		"in_stock": `false`, "color": `"black"`, "released": `"2026-11-01"`, "about": `"<p>Steel <b>burrs</b></p>"`,
-		"specs": `[{"name":"Burrs","value":"steel"},{"name":"Warranty"}]`,
+		"specs":  `[{"name":"Burrs","value":"steel"},{"name":"Warranty"}]`,
+		"manual": `{"url":"https://cdn.example.com/manual.pdf","name":"The manual"}`,
+		"shots":  `[{"url":"https://cdn.example.com/1.jpg","alt":"Front"},{"url":"/files/3.jpg","alt":""}]`,
 	}
 	norm := func(raw string) string {
 		var v any
@@ -468,7 +538,7 @@ func TestEntryForms(t *testing.T) {
 	if pages.entries[eid]["status"] != "published" || pages.pages[id][1]["status"] != "published" {
 		t.Fatal("not published")
 	}
-	c.Get(base).AssertOK().AssertSee("Coffee grinder", "/products/grinder", "published")
+	c.Get(base+"?page="+owner).AssertOK().AssertSee("Coffee grinder", "/products/grinder", "Published", "Products")
 
 	// Preview: the page, under a sandbox; unknown ids say why.
 	p := c.Get("/apps/"+id+"/pages/preview?id="+eid).AssertOK().
@@ -479,9 +549,9 @@ func TestEntryForms(t *testing.T) {
 	c.Get("/apps/" + id + "/pages/preview?id=" + tpl).AssertNotFound().AssertSee("Nothing to preview yet")
 
 	// Delete.
-	c.Post(entry+"/delete", nil).AssertRedirect("/pages?project=" + id)
+	c.Post(entry+"/delete", nil).AssertRedirect(base + "?page=" + owner + "&saved=deleted")
 	c.Get(entry).AssertNotFound()
-	c.Get(base).AssertOK().AssertDontSee("Coffee grinder")
+	c.Get(base + "?page=" + owner).AssertOK().AssertDontSee("Coffee grinder")
 	if len(pages.pages[id]) != 1 {
 		t.Fatal("the record's page stayed")
 	}

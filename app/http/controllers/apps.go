@@ -1,9 +1,13 @@
 package controllers
 
 import (
+	"context"
 	"errors"
+	"luna-dashboard/app/locale"
+	"luna-dashboard/app/pagesapi"
 	"net/http"
 	"strings"
+	"time"
 
 	"fullstack"
 	auth "fullstack-passport"
@@ -52,7 +56,39 @@ func (h Apps) current(c *web.Ctx) (*apps.Service, *models.Application, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	a, err := svc.AppOf(c.Context(), uid, c.Param("app"))
+	// What the address needs of the project (access.go): a section at a
+	// level, any access at all, or the owner alone. A project one has no
+	// such access to is not there.
+	n := NeedOf(c.R, c.Param("path"))
+	var a *models.Application
+	if n.Owner || n.Any {
+		var acc apps.Access
+		a, acc, err = svc.AppAny(c.Context(), uid, c.Param("app"))
+		if err == nil && n.Owner && !acc.Owner {
+			err = apps.ErrNotFound
+		}
+	} else {
+		var acc apps.Access
+		a, acc, err = svc.AppFor(c.Context(), uid, c.Param("app"), n.Section, n.Level)
+		// A section open for some of its things only: a forwarded call
+		// cannot be told apart by thing here, so none passes (the
+		// dashboard's own pages, which can tell, are the way). That is Pages'
+		// data. Files', Forms' and Scripting's calls name their folder,
+		// file, form or script: Files.API, Forms.current and Scripts.current
+		// decide them one by one.
+		if err == nil && n.Proxy && n.Section == apps.SecPages && acc.Narrowed(n.Section) {
+			c.W.Header().Set("X-Luna-Denied", "scope")
+			return nil, nil, web.ErrNotFound
+		}
+		// A forwarded call (the page editor's) refused to someone who is in
+		// the project says what it lacked, so that the editor can tell why
+		// nothing was saved. Someone outside the project learns nothing.
+		if errors.Is(err, apps.ErrNotFound) && n.Proxy {
+			if _, _, aerr := svc.AppAny(c.Context(), uid, c.Param("app")); aerr == nil {
+				c.W.Header().Set("X-Luna-Denied", n.Level.String())
+			}
+		}
+	}
 	if errors.Is(err, apps.ErrNotFound) {
 		return nil, nil, web.ErrNotFound
 	}
@@ -113,7 +149,25 @@ func (h Apps) Create(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
+	h.preset(c, a)
 	return c.Redirect(http.StatusSeeOther, "/apps/"+a.PublicID)
+}
+
+// preset gives a new project what every site starts with: its home, a
+// page at "/" (luna-pages never deletes the page at "/"). Best effort: a
+// project is made also when luna-pages is away — the page editor makes the
+// first page of an empty site itself.
+func (h Apps) preset(c *web.Ctx, a *models.Application) {
+	cl, err := fullstack.Make[*pagesapi.Client](h.App)
+	if err != nil || !cl.Configured() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+	defer cancel()
+	slug := "/"
+	if _, err := cl.PutPage(ctx, a.PublicID, newID(), pagesapi.PageWrite{Name: locale.Detect(c.R).T("Home"), Slug: &slug}); err != nil {
+		h.App.Log.Warn("apps: the new project's home page", "app", a.PublicID, "error", err)
+	}
 }
 
 // Show is an application: its settings and keys.
@@ -166,6 +220,7 @@ func (h Apps) Delete(c *web.Ctx) error {
 		return err
 	}
 	DeleteAppVaults(h.App, c, a.PublicID)
+	DeleteAppScripts(h.App, c, a.PublicID)
 	return c.Redirect(http.StatusSeeOther, "/apps")
 }
 

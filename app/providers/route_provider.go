@@ -33,7 +33,12 @@ func (RouteProvider) Boot(app *fullstack.App) error {
 	if app.IsLocal() && resources.OnDisk() {
 		views, reload = resources.Disk(), true
 	}
-	v, err := view.New(views, view.Options{Dir: "views", Reload: reload, Funcs: template.FuncMap{"upper": strings.ToUpper, "hasPrefix": strings.HasPrefix, "inc": func(i int) int { return i + 1 }, "join": strings.Join, "statusText": http.StatusText, "dict": dict, "size": controllers.SizeText, "icon": controllers.Icon, "initial": controllers.Initial, "pagePath": controllers.PagePath, "kindTitle": controllers.KindTitle, "auditTitle": controllers.AuditTitle, "lp": controllers.LangPath, "version": func() string { return version.Version }}})
+	v, err := view.New(views, view.Options{Dir: "views", Reload: reload, Funcs: template.FuncMap{"upper": strings.ToUpper, "hasPrefix": strings.HasPrefix, "inc": func(i int) int { return i + 1 }, "join": strings.Join, "statusText": http.StatusText, "dict": dict, "size": controllers.SizeText, "folderTitle": controllers.FolderTitle, "who": controllers.Who, "icon": controllers.Icon, "initial": controllers.Initial, "pagePath": controllers.PagePath, "groups": controllers.KindGroups, "roleTitle": controllers.RoleTitle, "roleLevel": controllers.RoleLevel, "kindTitle": controllers.KindTitle, "deref": func(p *int) int {
+		if p == nil {
+			return 0
+		}
+		return *p
+	}, "triggerTitle": controllers.TriggerTitle, "runStatus": controllers.RunStatusTitle, "runClass": controllers.RunStatusClass, "auditTitle": controllers.AuditTitle, "lp": controllers.LangPath, "version": func() string { return version.Version }}})
 	if err != nil {
 		return err
 	}

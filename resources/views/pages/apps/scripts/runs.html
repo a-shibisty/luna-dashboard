@@ -1,0 +1,59 @@
+{{define "title"}}{{.L.T "Runs"}} · {{.Script.Name}} · {{.App}}{{end}}
+{{define "content"}}
+<p><a href="{{.Home}}">← {{.Script.Name}}</a></p>
+<div class="page-head">
+  <div><h1>{{.L.T "Runs"}}</h1><div class="sub">{{.L.T "Every start of the script: by a trigger, by hand, or a test of the draft. Open one to see what each step got and gave."}}</div></div>
+  <div class="tools">{{if eq .Script.Status "active"}}<button type="button" class="outlined" data-run-now title="{{.L.T "Puts a run of the published version in your queue, before your other jobs"}}">{{icon "play_arrow"}}{{.L.T "Run now"}}</button>{{end}}<a class="btn" href="{{.Home}}">{{icon "edit"}}{{.L.T "Open the script"}}</a></div>
+</div>
+<p class="alert" id="runs-error" role="alert" hidden></p>
+<div class="data">
+  <form class="filters" method="get" action="{{.Home}}/runs">
+    {{icon "filter_list"}}
+    {{template "select" (dict "name" "status" "label" (.L.T "Status") "options" .StatusOptions)}}
+    {{template "select" (dict "name" "kind" "label" (.L.T "Kind") "options" .KindOptions)}}
+    <noscript><button class="outlined">{{.L.T "Apply"}}</button></noscript>
+  </form>
+  <div class="table-wrap"><table>
+    <thead><tr><th>{{.L.T "Started"}}</th><th>{{.L.T "Kind"}}</th><th>{{.L.T "Starts by"}}</th><th>{{.L.T "Status"}}</th><th>{{.L.T "Took"}}</th><th>{{.L.T "Error"}}</th><th></th></tr></thead>
+    <tbody>
+    {{range .Runs}}
+    <tr>
+      <td class="name"><a href="{{$.Home}}?run={{.ID}}">{{.CreatedAt.Local.Format "2006-01-02 15:04:05"}}</a></td>
+      <td>{{if eq .Kind "sub"}}<span class="chip" title="{{$.L.T "Run by a \"Run another script\" step of another script"}}">{{$.L.T "called"}}</span> {{end}}{{if or (eq .Kind "test") (not .Version)}}<span class="chip">{{$.L.T "Test"}}</span>{{else}}{{$.L.T "Version %d" (deref .Version)}}{{if eq .Mode "stack"}} <span class="chip" title="{{$.L.T "Ran before the other jobs of its owner"}}">{{$.L.T "urgent"}}</span>{{end}}{{end}}</td>
+      <td>{{$.L.T (triggerTitle .TriggerType)}}</td>
+      <td><span class="chip {{runClass .Status}}">{{$.L.T (runStatus .Status)}}</span>{{if gt .Attempt 1}} <span class="muted">{{$.L.T "attempt %d" .Attempt}}</span>{{end}}{{if and (eq .Status "waiting") .ResumeAt}} <span class="muted">{{$.L.T "until %s" (.ResumeAt.Local.Format "2006-01-02 15:04")}}</span>{{end}}</td>
+      <td class="muted">{{if .FinishedAt}}{{.MS}} ms{{else}}—{{end}}</td>
+      <td class="muted">{{.Error}}</td>
+      <td>{{if or (eq .Status "queued") (eq .Status "waiting")}}<button type="button" class="text danger" data-cancel="{{.ID}}">{{$.L.T "Cancel"}}</button>{{end}}</td>
+    </tr>
+    {{end}}
+    <tr class="none" {{if .Runs}}hidden{{end}}><td colspan="7">{{if or .Filtering (not .Newest)}}{{.L.T "Nothing matches."}}{{else}}{{.L.T "No runs yet. Press “Test run” in the script to try it."}}{{end}}</td></tr>
+    </tbody>
+  </table></div>
+  {{if or .Older (not .Newest)}}<div class="pager">{{if not .Newest}}<a href="{{.Home}}/runs">{{.L.T "Newest"}}</a>{{end}} {{with .Older}}<a href="{{.}}" rel="next">{{$.L.T "Older"}}</a>{{end}}</div>{{end}}
+</div>
+<script>
+document.querySelectorAll('form.filters select').forEach(function (s) { s.addEventListener('change', function () { s.form.submit(); }); });
+(function () {
+  var api = {{.API}}, csrf = {{.CSRF}}, box = document.getElementById('runs-error');
+  function call(path, body, button) {
+    button.disabled = true;
+    box.hidden = true;
+    fetch(api + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify(body || {}) })
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (data) { return { ok: res.ok, status: res.status, data: data }; }); })
+      .then(function (r) {
+        if (r.ok) { location.reload(); return; }
+        box.textContent = r.status === 409 ? {{.L.T "The run has already started: it cannot be canceled."}} : (r.data.error || {{.L.T "It did not work. Try again."}});
+        box.hidden = false;
+        button.disabled = false;
+      })
+      .catch(function () { box.textContent = {{.L.T "It did not work. Try again."}}; box.hidden = false; button.disabled = false; });
+  }
+  document.querySelectorAll('[data-cancel]').forEach(function (b) {
+    b.addEventListener('click', function () { call('/runs/' + b.getAttribute('data-cancel') + '/cancel', null, b); });
+  });
+  var now = document.querySelector('[data-run-now]');
+  if (now) now.addEventListener('click', function () { call('/runs', { mode: 'stack' }, now); });
+})();
+</script>
+{{end}}

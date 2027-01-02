@@ -60,6 +60,26 @@ type Folder struct {
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// Visibility is what the folder says of what is put into it: "public",
+	// "private" or "" (nothing); PublicFiles and PrivateFiles are what it
+	// holds with everything below (in a listing of folders).
+	Visibility   string `json:"visibility"`
+	PublicFiles  int    `json:"public_files"`
+	PrivateFiles int    `json:"private_files"`
+}
+
+// State is what the folder holds in fact: "public" (only public files),
+// "private" (only private ones), "mixed", or "" (no files).
+func (f Folder) State() string {
+	switch {
+	case f.PublicFiles > 0 && f.PrivateFiles > 0:
+		return "mixed"
+	case f.PublicFiles > 0:
+		return "public"
+	case f.PrivateFiles > 0:
+		return "private"
+	}
+	return ""
 }
 
 // File is a file's metadata.
@@ -183,6 +203,10 @@ type FilePatch struct {
 type FolderPatch struct {
 	Name     *string `json:"name,omitempty"`
 	ParentID *string `json:"-"` // "" the root
+	// Visibility: "public", "private" or "" (the folder says nothing);
+	// Apply gives it to everything in the folder.
+	Visibility *string `json:"-"`
+	Apply      bool    `json:"-"`
 }
 
 // Client calls luna-files.
@@ -355,6 +379,12 @@ func (c *Client) UpdateFolder(ctx context.Context, app, id string, p FolderPatch
 	}
 	if p.ParentID != nil {
 		in["parent_id"] = nullable(*p.ParentID)
+	}
+	if p.Visibility != nil {
+		in["visibility"] = *p.Visibility
+		if p.Apply {
+			in["apply"] = true
+		}
 	}
 	var f Folder
 	err := c.do(ctx, http.MethodPatch, base(app)+"/folders/"+url.PathEscape(id), in, &f)

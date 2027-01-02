@@ -40,6 +40,11 @@ The sign-in lasts 30 days of use. **Signed-in studios** in the dashboard's profi
 
 A project made by `new` has `.mcp.json`, so Claude Code in that folder can see and change the open editor: add sections, restyle, fill in texts. Start the editor with `npm start` (it connects to Claude's MCP server), then ask Claude in the same folder. Elsewhere: `claude mcp add luna-studio -- lunastudio mcp` and `lunastudio start --mcp`.
 
+## Files and shared projects
+
+- What the studio sends to a project with a site — pictures kept in the pages, files of the folder that pages and records name (`images/logo.png`, fonts, a PDF) — become **public files in the project's *Assets* folder**, and the pages name their address there. This happens on *publish to the dashboard* and on the import of a site archive, for drafts too. See [Files](/docs/files).
+- A project **shared with you** shows in the studio's list with what your role leaves out ("view only", "no publishing", "no deleting"). The dashboard refuses what the role does not allow. See [Sharing and teams](/docs/sharing-and-teams).
+
 ## Working offline
 
 Preview, export and import work without a connection. Forms submitted in a local preview are kept in `.studio/submissions/`, and images are kept inside the pages.

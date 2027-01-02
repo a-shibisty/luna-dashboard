@@ -1,0 +1,120 @@
+{{define "title"}}{{if .Template}}{{.Name}}{{else}}{{.L.T "New template"}}{{end}} · {{.L.T "Custom Fields"}} · {{.App}}{{end}}
+{{define "content"}}
+{{if not .Framed}}<p><a href="/pages?project={{.Application.PublicID}}">← {{.L.T "Pages of %s" .Application.Name}}</a></p>{{end}}
+<div class="page-head">
+  <div><h1>{{if .Template}}{{.Name}}{{else}}{{.L.T "New template"}}{{end}} <span class="muted">· {{.Application.Name}}</span></h1>
+    <div class="sub">{{.L.T "The fields a page is filled in through. The name of a field is how the design and the API call it; the label is what the form shows."}}</div></div>
+  {{if .Template}}<div class="tools">{{if and .Records .Owner}}<a class="btn" href="/apps/{{.Application.PublicID}}/pages/entries?page={{.Owner}}">{{icon "view_list"}}{{.L.N .Records "record"}}</a>{{end}}</div>{{end}}
+</div>
+{{if eq .Did "saved"}}<p class="alert info" role="status">{{.L.T "Saved."}}</p>{{end}}
+{{with .Errors}}{{with index . "fields"}}<p class="alert" role="alert">{{with index . 0}}<strong>{{.}}:</strong> {{end}}{{if gt (len .) 1}}{{$.L.T (index . 1)}}{{end}}</p>{{end}}{{end}}
+<form method="post" action="/apps/{{.Application.PublicID}}/fields{{with .Template}}/{{.ID}}{{end}}" class="card cf" id="cf-form">
+  {{.CSRFField}}
+  <input type="hidden" name="fields" id="cf-json">
+  <div class="cf-top">
+    <label>{{.L.T "Name"}}<input name="name" value="{{.Name}}" maxlength="200" required {{if not .Template}}autofocus{{end}} placeholder="{{.L.T "Product, Article, Team member…"}}">
+      {{with .Errors}}{{template "error" index . "name"}}{{end}}</label>
+    <label><span>{{.L.T "Shown by the page"}} <span class="muted">{{.L.T "its design shows the values"}}</span></span>
+      <select name="page" {{if .Owner}}disabled{{end}}>
+        <option value="">{{.L.T "— not yet —"}}</option>
+        {{range .Pages}}<option value="{{.ID}}" {{if eq .ID $.PageID}}selected{{end}} {{if .Taken}}disabled{{end}}>{{.Name}} ({{pagePath .Slug}}){{if .Taken}} — {{$.L.T "has its own data"}}{{end}}</option>{{end}}
+      </select>
+      {{with .Errors}}{{template "error" index . "page"}}{{end}}</label>
+  </div>
+  {{if .Owner}}<input type="hidden" name="page" value="{{.Owner}}">{{else}}<p class="muted small">{{.L.T "Without a page the template cannot have records yet: a record is a page that takes this page's design."}}</p>{{end}}
+
+  <h2>{{.L.T "Fields"}}</h2>
+  <ol class="cf-list" id="cf-list" aria-label="{{.L.T "Fields"}}"></ol>
+  <p class="cf-empty muted" id="cf-empty" hidden>{{.L.T "No fields yet."}}</p>
+  <div class="tools"><button type="button" class="outlined" id="cf-add">{{icon "add"}}{{.L.T "Add a field"}}</button></div>
+  <div class="tools cf-save">{{if .Grants.Can .Application.PublicID "fields" "edit"}}<button>{{.L.T "Save"}}</button>{{else}}<span class="muted">{{.L.T "You can look, not change: your role in this project has no editing here."}}</span>{{end}}{{if not .Framed}} <a href="/pages?project={{.Application.PublicID}}">{{.L.T "Cancel"}}</a>{{end}}</div>
+</form>
+{{if and .Template (.Grants.Can .Application.PublicID "fields" "manage")}}
+<form method="post" action="/apps/{{.Application.PublicID}}/fields/{{.Template.ID}}/delete" class="danger" data-confirm="{{.L.T "Delete the template “%s”? The pages filled in through it stay." .Name}}">
+  {{.CSRFField}}<button class="danger">{{icon "delete"}}{{.L.T "Delete the template"}}</button>
+</form>
+{{end}}
+
+<template id="cf-row">
+  <li class="cf-row">
+    <div class="cf-line">
+      <span class="cf-move">
+        <button type="button" class="icon-btn small" data-up title="{{.L.T "Move up"}}" aria-label="{{.L.T "Move up"}}">{{icon "arrow_upward"}}</button>
+        <button type="button" class="icon-btn small" data-down title="{{.L.T "Move down"}}" aria-label="{{.L.T "Move down"}}">{{icon "arrow_downward"}}</button>
+      </span>
+      <label>{{.L.T "Label"}}<input data-k="label" maxlength="200" placeholder="{{.L.T "Price"}}"></label>
+      <label>{{.L.T "Field name"}}<input data-k="name" maxlength="64" pattern="[a-z][a-z0-9_]*" placeholder="price" spellcheck="false" autocapitalize="off"></label>
+      <label>{{.L.T "Type"}}<select data-k="type">{{range $g := groups .Kinds}}<optgroup label="{{$.L.T $g.Title}}">{{range $g.Kinds}}<option value="{{.Type}}">{{$.L.T .Title}}</option>{{end}}</optgroup>{{end}}</select></label>
+      <label class="check"><input type="checkbox" data-k="required">{{.L.T "Required"}}</label>
+      <label class="check"><input type="checkbox" data-k="translatable">{{.L.T "Per language"}}</label>
+      <button type="button" class="icon-btn small danger" data-remove title="{{.L.T "Remove the field"}}" aria-label="{{.L.T "Remove the field"}}">{{icon "delete"}}</button>
+    </div>
+    <label class="cf-choices" hidden><span>{{.L.T "Choices"}} <span class="muted">{{.L.T "one per line; “value : label” when they differ"}}</span></span><textarea data-k="choices" rows="3" placeholder="red : Red"></textarea></label>
+    <div class="cf-sub" hidden>
+      <ol class="cf-list" aria-label="{{.L.T "Fields of the group"}}"></ol>
+      <button type="button" class="text" data-add-sub>{{icon "add"}}{{.L.T "Add a field to the group"}}</button>
+    </div>
+  </li>
+</template>
+<script type="application/json" id="cf-data">{{.FieldsJSON}}</script>
+<script>
+(function () {
+  var tpl = document.getElementById('cf-row'), top = document.getElementById('cf-list'), empty = document.getElementById('cf-empty');
+  var CHOICE = { select: 1, radio: 1, checkbox: 1, button_group: 1 }, NESTED = { group: 1, repeater: 1 }, MAX = 3;
+  // A name made from a label: Latin, digits and _; Cyrillic is written in Latin letters.
+  var CYR = { а: 'a', б: 'b', в: 'v', г: 'g', ґ: 'g', д: 'd', е: 'e', ё: 'e', є: 'ye', ж: 'zh', з: 'z', и: 'i', і: 'i', ї: 'yi', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
+  function nameOf(label) {
+    var s = label.toLowerCase().split('').map(function (ch) { return CYR[ch] !== undefined ? CYR[ch] : ch; }).join('');
+    s = s.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^([0-9])/, 'f_$1');
+    return s.slice(0, 64);
+  }
+  function depthOf(list) { var d = 1; for (var n = list.parentNode; n && n !== top; n = n.parentNode) if (n.classList && n.classList.contains('cf-sub')) d++; return d; }
+  function look(row) {
+    var type = row.querySelector(':scope > .cf-line [data-k=type]').value;
+    row.querySelector(':scope > .cf-choices').hidden = !CHOICE[type];
+    row.querySelector(':scope > .cf-sub').hidden = !NESTED[type];
+  }
+  function refresh() { empty.hidden = top.children.length > 0; }
+  function add(list, f) {
+    f = f || {};
+    var row = tpl.content.firstElementChild.cloneNode(true);
+    var line = row.querySelector('.cf-line'), get = function (k) { return row.querySelector(':scope > .cf-line [data-k=' + k + '], :scope > label [data-k=' + k + ']'); };
+    row.dataset.id = f.id || '';
+    get('label').value = f.label || ''; get('name').value = f.name || '';
+    var type = get('type');
+    if (depthOf(list) >= MAX) [].forEach.call(type.querySelectorAll('option'), function (o) { if (NESTED[o.value]) o.remove(); });
+    type.value = f.type || 'text'; if (type.selectedIndex < 0) type.selectedIndex = 0;
+    get('required').checked = !!f.required; get('translatable').checked = !!f.translatable;
+    get('choices').value = f.choices || '';
+    // The name follows the label until it is typed by hand (or was saved).
+    var own = !!f.name;
+    get('name').addEventListener('input', function () { own = true; });
+    get('label').addEventListener('input', function () { if (!own) get('name').value = nameOf(get('label').value); });
+    type.addEventListener('change', function () { look(row); });
+    line.querySelector('[data-remove]').addEventListener('click', function () { row.remove(); refresh(); });
+    line.querySelector('[data-up]').addEventListener('click', function () { var p = row.previousElementSibling; if (p) row.parentNode.insertBefore(row, p); });
+    line.querySelector('[data-down]').addEventListener('click', function () { var n = row.nextElementSibling; if (n) row.parentNode.insertBefore(n, row); });
+    var sub = row.querySelector(':scope > .cf-sub > .cf-list');
+    row.querySelector(':scope > .cf-sub > [data-add-sub]').addEventListener('click', function () { add(sub).querySelector('[data-k=label]').focus(); });
+    list.appendChild(row);
+    (f.fields || []).forEach(function (s) { add(sub, s); });
+    look(row); refresh();
+    return row;
+  }
+  function read(list) {
+    return [].map.call(list.children, function (row) {
+      var get = function (k) { return row.querySelector(':scope > .cf-line [data-k=' + k + '], :scope > label [data-k=' + k + ']'); };
+      var f = { id: row.dataset.id, label: get('label').value, name: get('name').value, type: get('type').value,
+        required: get('required').checked, translatable: get('translatable').checked, choices: '', fields: [] };
+      if (CHOICE[f.type]) f.choices = get('choices').value;
+      if (NESTED[f.type]) f.fields = read(row.querySelector(':scope > .cf-sub > .cf-list'));
+      return f;
+    });
+  }
+  JSON.parse(document.getElementById('cf-data').textContent || '[]').forEach(function (f) { add(top, f); });
+  refresh();
+  document.getElementById('cf-add').addEventListener('click', function () { add(top).querySelector('[data-k=label]').focus(); });
+  document.getElementById('cf-form').addEventListener('submit', function () { document.getElementById('cf-json').value = JSON.stringify(read(top)); });
+})();
+</script>
+{{end}}

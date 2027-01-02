@@ -1,0 +1,40 @@
+{{define "title"}}{{if .Letter.Subject}}{{.Letter.Subject}}{{else}}{{.L.T "(no subject)"}}{{end}} · {{.Application.Name}} · {{.App}}{{end}}
+{{define "content"}}
+{{$base := printf "/apps/%s/messages" .Application.PublicID}}{{$self := printf "%s/%s/%d" $base .Folder .Letter.UID}}{{$ref := printf "%s/%d" .Folder .Letter.UID}}
+<p><a href="{{$base}}{{if ne .Folder "INBOX"}}?folder={{.Folder}}{{end}}">← {{.L.T (folderTitle .Folder)}}</a></p>
+<div class="page-head">
+  <div><h1>{{if .Letter.Subject}}{{.Letter.Subject}}{{else}}{{.L.T "(no subject)"}}{{end}}{{if .Letter.Flagged}} {{icon "star"}}{{end}}</h1>
+    <div class="sub">{{with .Letter.Date}}{{.Local.Format "2006-01-02 15:04"}}{{end}}{{if .Letter.Answered}} · {{.L.T "answered"}}{{end}}</div></div>
+  <div class="tools">
+{{if $.Grants.Can $.Application.PublicID "messages" "edit"}}    <a class="btn" href="{{$base}}/write?reply={{$ref}}">{{.L.T "Reply"}}</a>
+    {{if or (gt (len .Letter.To) 1) .Letter.Cc}}<a class="btn" href="{{$base}}/write?reply={{$ref}}&amp;all=1">{{.L.T "Reply to all"}}</a>{{end}}
+    <a class="btn" href="{{$base}}/write?forward={{$ref}}">{{.L.T "Forward"}}</a>{{end}}
+  </div>
+</div>
+{{if eq .Did "file-saved"}}<p class="alert info" role="status">{{.L.T "The file is saved to the project's Files, in the Mail folder."}} <a href="/apps/{{.Application.PublicID}}/files">{{.L.T "Open Files"}}</a></p>{{end}}
+{{if eq .Did "file-big"}}<p class="alert" role="alert">{{.L.T "The file is too large."}}</p>{{end}}
+{{if eq .Did "file-failed"}}<p class="alert" role="alert">{{.L.T "The file was not saved: Files did not take it (no room left, or it cannot be reached)."}}</p>{{end}}
+{{if eq .Did "file-off"}}<p class="alert" role="alert">{{.L.T "luna-files is not connected to this dashboard."}}</p>{{end}}
+<div class="card">
+  <p><span class="muted">{{.L.T "From"}}:</span> {{range $i, $p := .Letter.From}}{{if $i}}, {{end}}{{if $p.Name}}<strong>{{$p.Name}}</strong> {{end}}<code>{{$p.Address}}</code>{{end}}</p>
+  <p><span class="muted">{{.L.T "To"}}:</span> {{range $i, $p := .Letter.To}}{{if $i}}, {{end}}{{if $p.Name}}{{$p.Name}} {{end}}<code>{{$p.Address}}</code>{{end}}</p>
+  {{with .Letter.Cc}}<p><span class="muted">{{$.L.T "Copy to"}}:</span> {{range $i, $p := .}}{{if $i}}, {{end}}{{if $p.Name}}{{$p.Name}} {{end}}<code>{{$p.Address}}</code>{{end}}</p>{{end}}
+  {{with .Letter.Bcc}}<p><span class="muted">{{$.L.T "Hidden copy to"}}:</span> {{range $i, $p := .}}{{if $i}}, {{end}}<code>{{$p.Address}}</code>{{end}}</p>{{end}}
+  {{with .Letter.ReplyTo}}<p><span class="muted">{{$.L.T "Answers go to"}}:</span> {{range $i, $p := .}}{{if $i}}, {{end}}<code>{{$p.Address}}</code>{{end}}</p>{{end}}
+  {{with .Files}}<p class="attachments">{{icon "attach_file"}} {{range .}}<span class="attachment"><a class="chip" href="{{$self}}/files/{{.Index}}" download>{{.Name}} <span class="muted">{{size .Size $.L}}</span></a>{{if and $.FilesOn ($.Grants.Can $.Application.PublicID "files" "edit")}}<form class="inline" method="post" action="{{$self}}/files/{{.Index}}/save">{{$.CSRFField}}<button class="icon-btn small" title="{{$.L.T "Save to the project's Files (the Mail folder, private)"}}" aria-label="{{$.L.T "Save to the project's Files (the Mail folder, private)"}}: {{.Name}}">{{icon "folder"}}</button></form>{{end}}</span> {{end}}</p>{{end}}
+</div>
+{{if .Letter.HTML}}
+{{if and .Remote (not .Pictures)}}<p class="alert info">{{.L.T "Pictures from the internet are not loaded: loading them tells the sender that the letter was opened."}} <a href="{{$self}}?pictures=1">{{.L.T "Show pictures"}}</a></p>{{end}}
+<iframe class="card" title="{{.L.T "The letter"}}" src="{{$self}}/html{{if .Pictures}}?pictures=1{{end}}" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" style="width:100%;height:65vh;padding:0;background:#fff"></iframe>
+{{else}}
+<div class="card"><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0">{{.Letter.Text}}</pre></div>
+{{end}}
+<div class="tools" style="margin-top:1rem;flex-wrap:wrap">
+{{if $.Grants.Can $.Application.PublicID "messages" "manage"}}  <form method="post" action="{{$self}}/do">{{.CSRFField}}<input type="hidden" name="action" value="unread"><button class="text">{{.L.T "Mark as unread"}}</button></form>
+  <form method="post" action="{{$self}}/do">{{.CSRFField}}<input type="hidden" name="action" value="{{if .Letter.Flagged}}unflag{{else}}flag{{end}}"><button class="text">{{icon "star"}}{{if .Letter.Flagged}}{{.L.T "Not important"}}{{else}}{{.L.T "Important"}}{{end}}</button></form>
+  <form method="post" action="{{$self}}/do" style="display:flex;gap:.5rem;align-items:center">{{.CSRFField}}<input type="hidden" name="action" value="move">
+    <select name="folder" aria-label="{{.L.T "Move to"}}">{{range .Moves}}<option value="{{.}}">{{$.L.T (folderTitle .)}}</option>{{end}}</select><button class="text">{{.L.T "Move"}}</button></form>
+  <form method="post" action="{{$self}}/do" {{if eq .Folder "Trash"}}onsubmit="return confirm({{.L.T "Delete this letter for good?"}})"{{end}}>{{.CSRFField}}<input type="hidden" name="action" value="delete"><button class="text danger">{{icon "delete"}}{{if eq .Folder "Trash"}}{{.L.T "Delete for good"}}{{else}}{{.L.T "Delete"}}{{end}}</button></form>{{end}}
+  <a class="text" href="{{$self}}/raw" download>{{icon "download"}}{{.L.T "The letter as a file"}}</a>
+</div>
+{{end}}

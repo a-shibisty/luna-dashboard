@@ -1,0 +1,51 @@
+{{define "title"}}{{.L.T "Scripting"}} · {{.App}}{{end}}
+{{define "content"}}
+<div class="page-head">
+  <div><h1>{{.L.T "Scripting"}}</h1><div class="sub">{{.L.T "What happens by itself: a trigger starts a script, and its steps pass the data on, one to the next. Draw the path, test it on real data, then switch it on."}}</div></div>
+  <div class="tools"><a class="btn" href="/scripts/queue">{{icon "format_list_numbered"}}{{.L.T "My queue"}}</a>{{if and .ListProjects (.Grants.Any "scripts" "edit")}}<button type="button" data-dialog="new-script">{{icon "add"}}{{.L.T "New script"}}</button>{{end}}</div>
+</div>
+{{if not .Projects}}{{template "no-projects" .}}{{else}}
+{{template "list-problems" .}}
+<div class="data">
+  {{template "list-filters-open" .}}
+  {{template "select" (dict "name" "status" "label" (.L.T "Status") "options" .StatusOptions)}}
+  {{template "list-filters-close" .}}
+  {{template "list-bulk" .}}
+  <div class="table-wrap"><table data-search>
+    {{template "list-head" .}}
+    <tbody>
+    {{range $r := .Rows}}
+    <tr>
+      {{template "row-tick" (dict "app" .Project.PublicID "id" .ID "label" .Name)}}
+      <td class="name"><a href="/apps/{{.Project.PublicID}}/scripts/{{.ID}}">{{.Name}}</a>{{with .Description}}<div class="muted">{{.}}</div>{{end}}</td>
+      <td>{{range .TriggerKinds}}<span class="chip">{{$.L.T (triggerTitle .)}}</span> {{else}}<span class="muted">—</span>{{end}}</td>
+      <td>{{template "script-status" (dict "S" .Script "L" $.L)}}</td>
+      <td>{{with .LastRun}}<a class="chip {{runClass .Status}}" href="/apps/{{$r.Project.PublicID}}/scripts/{{$r.ID}}?run={{.ID}}" title="{{.CreatedAt.Local.Format "2006-01-02 15:04"}}">{{$.L.T (runStatus .Status)}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
+      <td>{{template "project-chip" .Project}}</td>
+      <td class="muted">{{.UpdatedAt.Local.Format "2006-01-02 15:04"}}</td>
+      <td class="actions"><span class="row-actions">{{template "row-delete" (dict "root" $ "list" "scripts" "app" .Project.PublicID "id" .ID "ask" ($.L.T "Delete the script “%s” with its runs?" .Name))}}</span></td>
+    </tr>
+    {{end}}
+    <tr class="none" {{if .Rows}}hidden{{end}}><td colspan="{{len .Cols}}">{{if or .Filtering .Rows}}{{.L.T "Nothing matches."}}{{else}}{{.L.T "No scripts yet. Start with one that answers a form: a trigger “Luna event”, then what to do with what the visitor sent."}}{{end}}</td></tr>
+    </tbody>
+  </table></div>
+  {{template "list-pager" .}}
+</div>
+
+<dialog id="new-script" aria-labelledby="new-script-title" {{if .OpenNew}}data-open{{end}}>
+  <form method="post" action="/scripts" class="dialog-form">
+    {{.CSRFField}}
+    <h2 id="new-script-title">{{.L.T "New script"}}</h2>
+    <label>{{.L.T "Project"}}
+      <select name="project">{{range .ListProjects}}<option value="{{.PublicID}}" {{if or (eq .PublicID (index $.Form "project")) (and (not (index $.Form "project")) $.Project (eq .PublicID $.Project.PublicID))}}selected{{end}}>{{.Name}}</option>{{end}}</select>
+      {{with .Errors}}{{template "error" index . "project"}}{{end}}
+    </label>
+    <label>{{.L.T "Name"}}<input name="name" value="{{index .Form "name"}}" maxlength="120" required autofocus>
+      {{with .Errors}}{{template "error" index . "name"}}{{end}}</label>
+    <div class="dialog-actions"><button type="button" class="text" data-close>{{.L.T "Cancel"}}</button><button>{{.L.T "Create"}}</button></div>
+  </form>
+</dialog>
+{{end}}
+{{end}}
+
+{{define "script-status"}}{{if eq .S.Status "active"}}<span class="chip ok">{{.L.T "Active"}}</span>{{if .S.Changed}} <span class="chip warn" title="{{.L.T "The draft differs from the version that runs"}}">{{.L.T "not published"}}</span>{{end}}{{else if eq .S.Status "paused"}}<span class="chip warn">{{.L.T "Paused"}}</span>{{else}}<span class="chip">{{.L.T "Draft"}}</span>{{end}}{{end}}

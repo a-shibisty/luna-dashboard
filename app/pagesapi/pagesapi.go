@@ -96,7 +96,7 @@ func (f Field) Input() string {
 		return "date"
 	case "boolean", "true_false":
 		return "boolean"
-	case "image", "link", "list":
+	case "image", "link", "list", "file", "gallery":
 		return f.Type
 	case "select", "radio", "button_group":
 		return "select"
@@ -278,7 +278,10 @@ type Page struct {
 	Status     string  `json:"status"`    // draft, published, changed…
 	TemplateID *string `json:"template_id"`
 	// A data record (grapesjs-storage 1.x): the page whose design it shows.
-	DataOf      *string    `json:"data_of"`
+	DataOf *string `json:"data_of"`
+	// The page's place in the site's tree.
+	ParentID    *string    `json:"parent_id"`
+	Position    int        `json:"position"`
 	Version     int64      `json:"version"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
@@ -300,6 +303,9 @@ type PageWrite struct {
 	Name   string  `json:"name"`
 	Slug   *string `json:"slug,omitempty"`
 	DataOf *string `json:"data_of,omitempty"`
+	// Values sets the page's draft values by key ("seo.title"…): a JSON
+	// null deletes a key, keys not given stay.
+	Values map[string]json.RawMessage `json:"values,omitempty"`
 }
 
 // Page gets one page of the editor.
@@ -455,4 +461,142 @@ func (c *Client) do(ctx context.Context, method, path string, in any, version in
 		}
 	}
 	return res.StatusCode, nil
+}
+
+/* ---------------- templates, for Custom Fields ---------------- */
+
+// RawTemplate is a template with its fields as luna-pages keeps them
+// (grapesjs-storage's own objects: whatever the page editor put there
+// stays when the dashboard changes a field).
+type RawTemplate struct {
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	Fields    []json.RawMessage `json:"fields"`
+	Version   int64             `json:"version"`
+	UpdatedAt time.Time         `json:"updated_at"`
+}
+
+// RawTemplate gets one template with its fields untouched.
+func (c *Client) RawTemplate(ctx context.Context, app, id string) (RawTemplate, error) {
+	var t RawTemplate
+	_, err := c.do(ctx, http.MethodGet, base(app)+"/content/templates/"+url.PathEscape(id), nil, 0, &t)
+	return t, err
+}
+
+// PutTemplate creates a template or replaces its name and fields (its
+// design, when it has one, stays).
+func (c *Client) PutTemplate(ctx context.Context, app, id, name string, fields []json.RawMessage) (RawTemplate, error) {
+	if fields == nil {
+		fields = []json.RawMessage{}
+	}
+	var t RawTemplate
+	_, err := c.do(ctx, http.MethodPut, base(app)+"/content/templates/"+url.PathEscape(id),
+		map[string]any{"name": name, "fields": fields}, 0, &t)
+	return t, err
+}
+
+// DeleteTemplate deletes a template; its entries stay.
+func (c *Client) DeleteTemplate(ctx context.Context, app, id string) error {
+	_, err := c.do(ctx, http.MethodDelete, base(app)+"/content/templates/"+url.PathEscape(id), nil, 0, nil)
+	return err
+}
+
+/* ---------------- a page's values and the site's settings (SEO) ---------------- */
+
+// PageValues gets a page's draft values by key ("seo.title", "og.image"…).
+func (c *Client) PageValues(ctx context.Context, app, id string) (map[string]json.RawMessage, error) {
+	var p struct {
+		Values map[string]json.RawMessage `json:"values"`
+	}
+	_, err := c.do(ctx, http.MethodGet, base(app)+"/editor/pages/"+url.PathEscape(id), nil, 0, &p)
+	if p.Values == nil {
+		p.Values = map[string]json.RawMessage{}
+	}
+	return p.Values, err
+}
+
+// Site is the site's record: its name and settings (what the page editor's
+// site settings keep: "site.url", "seo.title_template", "robots.mode"…).
+type Site struct {
+	Name     string                     `json:"name"`
+	Settings map[string]json.RawMessage `json:"settings"`
+	Version  int64                      `json:"version"`
+}
+
+// Site gets the site's name and settings.
+func (c *Client) Site(ctx context.Context, app string) (Site, error) {
+	var s Site
+	_, err := c.do(ctx, http.MethodGet, base(app)+"/editor/site", nil, 0, &s)
+	if s.Settings == nil {
+		s.Settings = map[string]json.RawMessage{}
+	}
+	return s, err
+}
+
+// PutSite replaces the site's name and settings (the whole object: read
+// it, change keys, write it back); version guards against someone else's
+// change in between. The site's design is not touched.
+func (c *Client) PutSite(ctx context.Context, app string, s Site) (Site, error) {
+	var out Site
+	_, err := c.do(ctx, http.MethodPut, base(app)+"/editor/site",
+		map[string]any{"name": s.Name, "settings": s.Settings}, s.Version, &out)
+	return out, err
+}
+
+/* ---------------- the site's lock ---------------- */
+
+// Lock is the site's lock: while it is locked, luna-pages' read API
+// answers only requests with the lock's login and password.
+type Lock struct {
+	Locked bool   `json:"locked"`
+	Login  string `json:"login"`
+}
+
+// Lock reads the site's lock.
+func (c *Client) Lock(ctx context.Context, app string) (Lock, error) {
+	var l Lock
+	_, err := c.do(ctx, http.MethodGet, base(app)+"/editor/site/lock", nil, 0, &l)
+	return l, err
+}
+
+// PutLock locks the site or changes the lock; an empty password keeps the
+// one there is.
+func (c *Client) PutLock(ctx context.Context, app, login, password string) (Lock, error) {
+	var l Lock
+	_, err := c.do(ctx, http.MethodPut, base(app)+"/editor/site/lock", map[string]string{"login": login, "password": password}, 0, &l)
+	return l, err
+}
+
+// DeleteLock opens the site.
+func (c *Client) DeleteLock(ctx context.Context, app string) error {
+	_, err := c.do(ctx, http.MethodDelete, base(app)+"/editor/site/lock", nil, 0, nil)
+	return err
+}
+
+// SetValues sets a page's draft values and nothing else of it (a JSON
+// null deletes a key).
+func (c *Client) SetValues(ctx context.Context, app, id string, values map[string]json.RawMessage) error {
+	_, err := c.do(ctx, http.MethodPut, base(app)+"/editor/pages/"+url.PathEscape(id)+"/values", map[string]any{"values": values}, 0, nil)
+	return err
+}
+
+// PublishValues makes a published page's own values live without
+// publishing its design again.
+func (c *Client) PublishValues(ctx context.Context, app, id string) error {
+	_, err := c.do(ctx, http.MethodPost, base(app)+"/editor/pages/"+url.PathEscape(id)+"/values/publish", map[string]any{}, 0, nil)
+	return err
+}
+
+// PageOrder places a page in the site's tree.
+type PageOrder struct {
+	ID       string  `json:"id"`
+	ParentID *string `json:"parent_id"`
+	Position int     `json:"position"`
+}
+
+// OrderPages places pages in the tree (parent and position), all or
+// nothing; nothing else of the pages changes.
+func (c *Client) OrderPages(ctx context.Context, app string, items []PageOrder) error {
+	_, err := c.do(ctx, http.MethodPost, base(app)+"/editor/pages/order", map[string]any{"items": items}, 0, nil)
+	return err
 }

@@ -107,7 +107,7 @@
       {{if .Tracking}}<a href="#consent" data-consent-open>{{.L.T "Cookie settings"}}</a>{{end}}
     </nav>
   </div>
-  <div class="wrap foot-bottom muted">© {{.Year}} Luna</div>
+  <div class="wrap foot-bottom muted">© {{.Year}} Luna {{template "co2" .}}</div>
 </footer>
 {{end}}
 
@@ -199,6 +199,18 @@
   .prose h3 { font-size: 1.125rem; font-weight: 500; margin: 28px 0 8px; scroll-margin-top: 80px; }
   .prose p, .prose li { color: var(--text); }
   .prose ul, .prose ol { padding-left: 1.4em; margin: 8px 0 16px; }
+  .prose figure.shot { margin: 20px 0 28px; }
+  .prose figure.shot a { display: block; cursor: zoom-in; }
+  /* The picture of the page's theme: a light screenshot on a dark page is hard to read. */
+  .prose figure.shot a.dark { display: none; }
+  [data-theme="dark"] .prose figure.shot a.light { display: none; }
+  [data-theme="dark"] .prose figure.shot a.dark { display: block; }
+  @media (prefers-color-scheme: dark) {
+    [data-theme="system"] .prose figure.shot a.light { display: none; }
+    [data-theme="system"] .prose figure.shot a.dark { display: block; }
+  }
+  .prose figure.shot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--divider); border-radius: 12px; background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .06); }
+  .prose figure.shot figcaption { font-size: .8125rem; color: var(--text-3); margin-top: 8px; }
   .prose li { margin: 4px 0; }
   .prose pre { background: #0f1720; color: #dbe4ee; padding: 16px 18px; border-radius: 12px; overflow-x: auto; margin: 16px 0 20px; font-size: .8125rem; line-height: 1.6; }
   .prose pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
@@ -248,3 +260,17 @@
     .wrap { padding: 0 16px; }
   }
 </style>{{end}}
+
+{{/* The accessibility widget: the vendor's script, as on the sites (page() leaves A11yURL out where a
+     script from elsewhere has no place). */}}
+{{define "a11y"}}{{with .A11yURL}}<script id="aioa-adawidget" src="{{.}}" defer></script>{{end}}{{end}}
+
+{{/* The carbon badge (grapesjs-co2): what one view of this page costs in CO₂, its rating, and whether
+     the host runs on green energy. The script fills it in on the visitor's side. */}}
+{{define "co2"}}{{if .Co2}}
+<div data-gjs-co2 class="gjs-co2" data-co2-text="{{.L.T "{co2} g of CO₂e per view"}}" data-co2-details="" data-co2-model="swd4" data-co2-measure="weight" data-co2-green="auto" title="{{.L.T "The carbon footprint of this page"}}">
+  <svg class="gjs-co2__icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 19c0-8 5-13 15-14"/><path d="M5 19c8 0 13-5 15-14"/></svg>
+  <span class="gjs-co2__rating" data-co2-grade=""></span><span class="gjs-co2__body"><span class="gjs-co2__text">{{.L.T "The carbon footprint of this page"}}</span></span>
+</div>
+{{end}}{{end}}
+{{define "co2-script"}}{{with .Co2}}<script src="{{.}}" defer></script>{{end}}{{end}}

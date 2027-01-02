@@ -1,0 +1,35 @@
+{{define "title"}}{{.L.T "Teams"}} · {{.App}}{{end}}
+{{define "content"}}
+<p><a href="/settings">← {{.L.T "Settings"}}</a></p>
+<div class="page-head">
+  <div><h1>{{.L.T "Teams"}}</h1><div class="sub">{{.L.T "A team owns projects together: its owners and admins have in them what a project's owner has, its members the role the team gives them."}}</div></div>
+  <div class="tools"><button type="button" data-dialog="new-team">{{icon "add"}}{{.L.T "New team"}}</button></div>
+</div>
+{{if eq .Did "deleted"}}<p class="alert info" role="status">{{.L.T "The team is deleted. Its projects stay their owners'."}}</p>{{end}}
+{{if eq .Did "left"}}<p class="alert info" role="status">{{.L.T "You left the team."}}</p>{{end}}
+{{with .Errors}}{{with index . "name"}}<p class="alert" role="alert">{{$.L.T (index . 0)}}</p>{{end}}{{end}}
+<div class="data">
+  <div class="table-wrap"><table data-search>
+    <thead><tr><th>{{.L.T "Name"}}</th><th>{{.L.T "Your role"}}</th><th>{{.L.T "Members"}}</th><th>{{.L.T "Projects"}}</th></tr></thead>
+    <tbody>
+    {{range .Rows}}
+    <tr>
+      <td class="name"><span class="dot small">{{initial .Name}}</span> <a href="/teams/{{.PublicID}}">{{.Name}}</a></td>
+      <td>{{$.L.T (index $.RoleTitles .Role)}}</td>
+      <td>{{.Members}}</td>
+      <td>{{.Projects}}</td>
+    </tr>
+    {{end}}
+    <tr class="none" {{if .Rows}}hidden{{end}}><td colspan="4">{{if .Rows}}{{.L.T "Nothing matches."}}{{else}}{{.L.T "You are in no team yet. Make one, add people, then put your projects into it."}}{{end}}</td></tr>
+    </tbody>
+  </table></div>
+</div>
+<dialog id="new-team" aria-labelledby="new-team-title" {{if .Name}}open{{end}}>
+  <form method="post" action="/teams" class="dialog-form">
+    {{.CSRFField}}
+    <h2 id="new-team-title">{{.L.T "New team"}}</h2>
+    <label>{{.L.T "Name"}}<input name="name" value="{{.Name}}" maxlength="100" required></label>
+    <div class="dialog-actions"><button type="button" class="text" data-close>{{.L.T "Cancel"}}</button><button>{{.L.T "Create"}}</button></div>
+  </form>
+</dialog>
+{{end}}

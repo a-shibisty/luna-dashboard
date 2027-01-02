@@ -1,0 +1,26 @@
+{{define "title"}}{{.L.T "DNS of the mail domain"}} · {{.App}}{{end}}
+{{define "content"}}
+<p><a href="/messages?project=">← {{.L.T "Messages"}}</a></p>
+<div class="page-head">
+  <div><h1>{{.L.T "DNS of the mail domain"}}</h1><div class="sub">{{.L.T "For the letters of this Luna to be taken by other mail servers and not to land in spam, the domain needs these records. Publish them where the domain's DNS is kept."}}</div></div>
+</div>
+{{with .Problem}}<p class="error">{{$.L.T .}}</p>{{else}}
+{{if not .DNS.DKIM}}<p class="alert" role="alert">{{.L.T "The mail server has no signing key yet: rebuild the mail container, it makes the key on its first start."}}</p>{{end}}
+<div class="data">
+  <div class="table-wrap"><table>
+    <thead><tr><th>{{.L.T "Type"}}</th><th>{{.L.T "Name"}}</th><th>{{.L.T "Value"}}</th></tr></thead>
+    <tbody>
+    {{range .DNS.Records}}
+    <tr>
+      <td><span class="chip">{{.Type}}</span></td>
+      <td><code>{{.Name}}</code> <button type="button" class="text" data-copy="{{.Name}}" data-copied="{{$.L.T "Copied"}}">{{icon "content_copy"}}{{$.L.T "Copy"}}</button></td>
+      <td><code style="overflow-wrap:anywhere;white-space:normal">{{.Value}}</code> <button type="button" class="text" data-copy="{{.Value}}" data-copied="{{$.L.T "Copied"}}">{{icon "content_copy"}}{{$.L.T "Copy"}}</button>
+        <div class="muted">{{$.L.T .Why}}</div></td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+</div>
+<p class="muted">{{.L.T "The mail server's name (%s) also needs an A record with the server's address, and the address a reverse (PTR) record with that name: many servers refuse mail without it." .DNS.Host}}</p>
+{{end}}
+{{end}}

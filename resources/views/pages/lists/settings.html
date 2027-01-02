@@ -27,7 +27,7 @@
 </section>
 
 <section class="settings" id="projects">
-  <div class="page-head"><h2>{{.L.T "Projects"}}</h2><button type="button" data-dialog="new-project">{{icon "add"}}{{.L.T "New project"}}</button></div>
+  <div class="page-head"><h2>{{.L.T "Projects"}}</h2><span class="tools"><a class="btn outlined" href="/teams">{{icon "people"}}{{.L.T "Teams"}}</a> <button type="button" data-dialog="new-project">{{icon "add"}}{{.L.T "New project"}}</button></span></div>
   {{if .ProjectRows}}
   <div class="data"><div class="table-wrap"><table data-search>
     <thead><tr><th>{{.L.T "Name"}}</th><th>{{.L.T "Project ID"}}</th><th>{{.L.T "API keys"}}</th><th>{{.L.T "Created"}}</th><th class="actions"></th></tr></thead>
@@ -38,7 +38,7 @@
       <td><code>{{.PublicID}}</code> <button type="button" class="link" data-copy="{{.PublicID}}" data-copied="{{$.L.T "Copied"}}">{{$.L.T "Copy"}}</button></td>
       <td>{{.Keys}}</td>
       <td class="muted">{{.CreatedAt.Format "2006-01-02"}}</td>
-      <td class="actions"><a class="icon-btn small" href="/apps/{{.PublicID}}" title="{{$.L.T "Edit"}}" aria-label="{{$.L.T "Edit"}}">{{icon "edit"}}</a></td>
+      <td class="actions"><span class="row-actions"><a class="icon-btn small" href="/apps/{{.PublicID}}/members" title="{{$.L.T "Members"}}" aria-label="{{$.L.T "Members"}}">{{icon "people"}}</a><a class="icon-btn small" href="/apps/{{.PublicID}}/site" title="{{$.L.T "Site and SEO"}}" aria-label="{{$.L.T "Site and SEO"}}">{{icon "search"}}</a><a class="icon-btn small" href="/apps/{{.PublicID}}" title="{{$.L.T "Edit"}}" aria-label="{{$.L.T "Edit"}}">{{icon "edit"}}</a></span></td>
     </tr>
     {{end}}
     <tr class="none" hidden><td colspan="5">{{.L.T "Nothing matches."}}</td></tr>
@@ -50,7 +50,7 @@
 {{if .Projects}}
 <section class="settings" id="keys">
   <div class="page-head"><div><h2>{{.L.T "API keys"}}</h2><div class="sub">{{if .Filtered}}{{.L.T "The keys of %s." .Filtered.Name}}{{else}}{{.L.T "The keys of every project."}}{{end}} {{.L.T "Server keys are secret; browser keys work on the allowed origins only."}}</div></div>
-    <button type="button" data-dialog="new-key">{{icon "add"}}{{.L.T "New API key"}}</button></div>
+    {{if .Grants.Any "settings" "manage"}}<button type="button" data-dialog="new-key">{{icon "add"}}{{.L.T "New API key"}}</button>{{end}}</div>
   <div class="data"><div class="table-wrap"><table data-search>
     {{template "list-head" .}}
     <tbody>
@@ -64,7 +64,7 @@
       <td class="muted">{{.CreatedAt.Format "2006-01-02"}}</td>
       <td class="actions"><span class="row-actions">
         <a class="icon-btn small" href="/apps/{{.Project.PublicID}}#keys" title="{{$.L.T "Edit"}}" aria-label="{{$.L.T "Edit"}}">{{icon "edit"}}</a>
-        <form method="post" action="/apps/{{.Project.PublicID}}/keys/{{.PublicID}}/revoke" class="inline" onsubmit="return confirm(this.dataset.ask)" data-ask="{{$.L.T "Revoke this key? Requests with it stop working at once."}}">{{$.CSRFField}}<button class="icon-btn small danger" title="{{$.L.T "Revoke"}}" aria-label="{{$.L.T "Revoke"}}">{{icon "close"}}</button></form>
+{{if $.Grants.Can .Project.PublicID "settings" "manage"}}        <form method="post" action="/apps/{{.Project.PublicID}}/keys/{{.PublicID}}/revoke" class="inline" onsubmit="return confirm(this.dataset.ask)" data-ask="{{$.L.T "Revoke this key? Requests with it stop working at once."}}">{{$.CSRFField}}<button class="icon-btn small danger" title="{{$.L.T "Revoke"}}" aria-label="{{$.L.T "Revoke"}}">{{icon "close"}}</button></form>{{end}}
       </span></td>
     </tr>
     {{end}}

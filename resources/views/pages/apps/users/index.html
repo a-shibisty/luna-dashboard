@@ -32,7 +32,7 @@
 {{end}}
 
 <h2>{{.L.T "Add a user"}}</h2>
-<form class="card" method="post" action="/apps/{{.Application.PublicID}}/users">
+{{if $.Grants.Can $.Application.PublicID "users" "edit"}}<form class="card" method="post" action="/apps/{{.Application.PublicID}}/users">
   {{.CSRFField}}
   <label>{{.L.T "Email"}}
     <input name="email" type="email" value="{{.Form.Email}}" maxlength="254" required>
@@ -48,5 +48,5 @@
   </label>
   <label class="check"><input type="checkbox" name="email_verified" value="1" {{if .Form.EmailVerified}}checked{{end}}> {{.L.T "Email is verified"}}</label>
   <button>{{.L.T "Add user"}}</button>
-</form>
+</form>{{end}}
 {{end}}

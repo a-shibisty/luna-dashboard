@@ -1,49 +1,126 @@
 {{define "title"}}{{.L.T "Pages"}} · {{.App}}{{end}}
 {{define "content"}}
 <div class="page-head">
-  <div><h1>{{.L.T "Pages"}}</h1><div class="sub">{{.L.T "The data of the pages, filled in through their templates' forms: articles, products, team members…"}}</div></div>
-  <div class="tools">{{if .Templates}}<button type="button" data-dialog="new-entry">{{icon "add"}}{{.L.T "New entry"}}</button>{{end}}</div>
+  <div><h1>{{.L.T "Pages"}}</h1><div class="sub">{{.L.T "The site's pages: each is a design (a template). Its custom fields, the pages filled in through them and its SEO open here, over the list; Edit opens the page editor on the page."}}</div></div>
+  <div class="tools">{{if and .ListProjects (.Grants.Any "templates" "edit")}}<button type="button" data-dialog="new-page">{{icon "add"}}{{.L.T "Add a page"}}</button>{{end}}</div>
 </div>
 {{if not .Projects}}{{template "no-projects" .}}{{else}}
 {{template "list-problems" .}}
+{{if eq .Did "page"}}<p class="alert info" role="status">{{.L.T "The page is added. Draw it in the page editor (Edit), give it custom fields (+)."}}</p>{{end}}
+{{if eq .Did "page-failed"}}<p class="alert" role="alert">{{.L.T "The page was not added: it needs a name, and an address no other page has."}}</p>{{end}}
+{{if eq .Did "fields-deleted"}}<p class="alert info" role="status">{{.L.T "The custom fields are deleted. The pages filled in through them stay."}}</p>{{end}}
 <div class="data">
   {{template "list-filters-open" .}}
-  {{template "select" (dict "name" "template" "label" (.L.T "Template") "options" .TemplateOptions)}}
   {{template "select" (dict "name" "status" "label" (.L.T "Status") "options" .StatusOptions)}}
+  {{template "select" (dict "name" "data" "label" (.L.T "Custom Fields") "options" .DataOptions)}}
   {{template "list-filters-close" .}}
-  <div class="table-wrap"><table data-search>
+  {{template "list-bulk" .}}
+  {{if eq .Did "order-failed"}}<p class="alert" role="alert">{{.L.T "The page could not be moved there (a page cannot be under itself, or the pages changed meanwhile)."}}</p>{{end}}
+  {{if .Tree}}<p class="tree-note muted small">{{icon "account_tree"}}{{.L.T "The site's tree. Drag a page by its handle: onto a page to put it inside, between pages to change the order. The arrows move it among its neighbours. A column's title shows the pages as a table."}}</p>
+  {{else if .CanTree}}<p class="tree-note muted small">{{icon "account_tree"}}<a href="/pages{{with .Project}}?project={{.PublicID}}{{end}}">{{.L.T "Show as the site's tree"}}</a></p>{{end}}
+  <div class="table-wrap"><table data-search {{if .Tree}}class="tree" id="pages-tree"{{end}}>
     {{template "list-head" .}}
     <tbody>
     {{range .Rows}}
-    <tr>
-      <td class="name"><a href="/apps/{{.Project.PublicID}}/pages/entries/{{.ID}}">{{.Name}}</a></td>
-      <td>{{.Template}}</td>
-      <td><code>{{pagePath .Slug}}</code></td>
-      <td>{{template "status-chip" (dict "s" .Status "L" $.L)}}</td>
-      <td>{{template "project-chip" .Project}}</td>
+    {{if .Heads}}<tr class="group"><th colspan="{{len $.Cols}}" scope="colgroup"><span class="group-head"><a class="chip" href="?project={{.Project.PublicID}}" title="{{$.L.T "Show this project only"}}"><span class="dot">{{initial .Project.Name}}</span>{{.Project.Name}}</a><span class="muted">{{$.L.N .Heads "page"}}</span></span></th></tr>{{end}}
+    {{$app := .Project.PublicID}}{{$design := $.Grants.Can $app "templates" "edit"}}
+    <tr {{if $.Tree}}data-id="{{.ID}}" data-app="{{.Project.PublicID}}" data-parent="{{.Parent}}" data-depth="{{.Depth}}" data-page{{end}}>
+      {{template "row-tick" (dict "app" .Project.PublicID "id" .ID "label" .Name)}}
+      <td class="name" data-f="name">{{if $.Tree}}<span class="tree-cell" style="--depth: {{.Depth}}"><span class="tree-handle{{if not $design}} off{{end}}" title="{{$.L.T "Drag to move"}}" aria-hidden="true">{{if $design}}{{icon "drag_indicator"}}{{end}}</span>{{end}}{{if $.Grants.Can $app "templates" "view"}}<a href="/apps/{{.Project.PublicID}}/pages?open={{.ID}}" title="{{$.L.T "Edit in the page editor"}}">{{.Name}}</a>{{else}}<a href="/apps/{{.Project.PublicID}}/pages/entries/{{.ID}}?only=seo" data-frame="SEO: {{.Name}}">{{.Name}}</a>{{end}}{{if $.Tree}}</span>{{end}}</td>
+      <td data-f="address"><code>{{pagePath .Slug}}</code></td>
+      <td class="cf-cell" data-f="fields">{{if .FieldsID}}<span class="cf-set">{{if not ($.Grants.Can $app "fields" "view")}}<span class="chip">{{icon "tune"}}{{.FieldsName}}<span class="n">{{.FieldCount}}</span></span>{{else}}<a class="chip" data-frame="{{$.L.T "Custom Fields"}}: {{.Name}}" href="/apps/{{.Project.PublicID}}/fields/{{.FieldsID}}" title="{{$.L.T "The fields this page's data is filled in through: edit them"}}">{{icon "tune"}}{{.FieldsName}}<span class="n">{{.FieldCount}}</span></a>{{end}}{{if $.Grants.Can $app "pages" "edit"}}<a class="icon-btn small" data-frame="{{$.L.T "Pages of “%s”" .Name}}" href="/apps/{{.Project.PublicID}}/pages/entries?page={{.ID}}&amp;add=1" title="{{$.L.T "Add a page filled in through these fields"}}" aria-label="{{$.L.T "Add a page filled in through these fields"}}: {{.Name}}">{{icon "add"}}</a>{{end}}<a class="chip" data-frame="{{$.L.T "Pages of “%s”" .Name}}" href="/apps/{{.Project.PublicID}}/pages/entries?page={{.ID}}" title="{{$.L.T "The pages filled in through these fields: add, edit, delete"}}">{{icon "view_list"}}{{.Records}}</a></span>{{else if not ($.Grants.Can $app "fields" "edit")}}<span class="muted">—</span>{{else}}<a class="icon-btn small cf-add" data-frame="{{$.L.T "Custom Fields"}}: {{.Name}}" href="/apps/{{.Project.PublicID}}/fields/new?page={{.ID}}" title="{{$.L.T "Add custom fields: the page's data will be filled in through them"}}" aria-label="{{$.L.T "Add custom fields"}}: {{.Name}}">{{icon "add"}}</a>{{end}}</td>
+      <td data-f="status">{{template "status-chip" (dict "s" .Status "L" $.L)}}</td>
+      <td data-f="project">{{template "project-chip" .Project}}</td>
       <td class="muted">{{.UpdatedAt.Format "2006-01-02 15:04"}}</td>
-      <td class="actions"><a class="icon-btn small" href="/apps/{{.Project.PublicID}}/pages/entries/{{.ID}}" title="{{$.L.T "Edit"}}" aria-label="{{$.L.T "Edit"}}">{{icon "edit"}}</a></td>
+      <td class="actions"><span class="row-actions">{{if and $.Tree $design}}<form class="inline" method="post" action="/apps/{{.Project.PublicID}}/pages/order">{{$.CSRFField}}<input type="hidden" name="id" value="{{.ID}}">{{if not $.Project}}<input type="hidden" name="all" value="1">{{end}}<button class="icon-btn small" name="dir" value="up" title="{{$.L.T "Move up"}}" aria-label="{{$.L.T "Move up"}}: {{.Name}}">{{icon "arrow_upward"}}</button><button class="icon-btn small" name="dir" value="down" title="{{$.L.T "Move down"}}" aria-label="{{$.L.T "Move down"}}: {{.Name}}">{{icon "arrow_downward"}}</button></form>{{end}}
+        {{if $.Grants.Can $app "templates" "view"}}<a class="icon-btn small" href="/apps/{{.Project.PublicID}}/pages/preview?id={{.ID}}" target="_blank" rel="noopener" title="{{$.L.T "Preview"}}" aria-label="{{$.L.T "Preview"}}">{{icon "visibility"}}</a>{{end}}
+        <a class="icon-btn small seo-btn" data-frame="SEO: {{.Name}}" href="/apps/{{.Project.PublicID}}/pages/entries/{{.ID}}?only=seo" title="{{$.L.T "SEO of the page: also the default of the pages filled in through its fields"}}" aria-label="SEO: {{.Name}}">{{icon "search"}}</a>
+        {{if $.Grants.Can $app "templates" "view"}}<a class="icon-btn small" href="/apps/{{.Project.PublicID}}/pages?open={{.ID}}" title="{{$.L.T "Edit in the page editor"}}" aria-label="{{$.L.T "Edit in the page editor"}}">{{icon "edit"}}</a>{{end}}
+        {{if .Home}}<span class="icon-btn small off" title="{{$.L.T "The home page (/) is never deleted."}}" aria-hidden="true">{{icon "home"}}</span>{{else}}{{template "row-delete" (dict "root" $ "list" "templates" "app" .Project.PublicID "id" .ID "ask" ($.L.T "Delete the page “%s” with its design and the pages filled in through its fields?" .Name))}}{{end}}
+      </span></td>
     </tr>
     {{end}}
-    <tr class="none" {{if .Rows}}hidden{{end}}><td colspan="{{len .Cols}}">{{if or .Filtering .Rows}}{{.L.T "Nothing matches."}}{{else if .Templates}}{{.L.T "No entries yet."}}{{else}}{{.L.T "No templates yet: give a page a template in Templates (the Storage panel of the editor), then fill in its pages here."}}{{end}}</td></tr>
+    <tr class="none" {{if .Rows}}hidden{{end}}><td colspan="{{len .Cols}}">{{if or .Filtering .Rows}}{{.L.T "Nothing matches."}}{{else}}{{.L.T "No pages yet."}}{{end}}</td></tr>
     </tbody>
   </table></div>
   {{template "list-pager" .}}
 </div>
-{{if .Templates}}
-<dialog id="new-entry" aria-labelledby="new-entry-title">
-  <form method="post" action="/apps/{{(index .Templates 0).Project.PublicID}}/pages/entries" class="dialog-form">
+{{with .Loose}}<p class="loose muted small">{{icon "tune"}}{{$.L.T "Custom fields no page shows:"}} {{range .}}{{if $.Grants.Can .Project.PublicID "fields" "view"}}<a class="chip" data-frame="{{$.L.T "Custom Fields"}}: {{.Name}}" href="/apps/{{.Project.PublicID}}/fields/{{.ID}}" title="{{$.L.T "Open: give them to a page, or delete them"}}">{{if not $.Project}}{{.Project.Name}} — {{end}}{{.Name}}</a> {{end}}{{end}}</p>{{end}}
+{{if .Tree}}
+<form method="post" action="" id="tree-drop" hidden>{{.CSRFField}}{{if not .Project}}<input name="all" value="1">{{end}}<input name="id"><input name="parent"><input name="ids"></form>
+<script>
+(function () {
+  var table = document.getElementById('pages-tree'), form = document.getElementById('tree-drop');
+  if (!table || !form) return;
+  var rows = function () { return [].slice.call(table.querySelectorAll('tbody tr[data-id]')); };
+  var dragged = null, branch = [], over = null, zone = '';
+  // The rows under a row: the ones that follow it, deeper than it.
+  function under(row) {
+    var all = rows(), i = all.indexOf(row), d = +row.dataset.depth, out = [];
+    for (var k = i + 1; k < all.length && +all[k].dataset.depth > d; k++) out.push(all[k]);
+    return out;
+  }
+  function clear() { if (over) over.classList.remove('drop-before', 'drop-after', 'drop-inside'); over = null; zone = ''; }
+  // A row is dragged by its handle only (text in a row stays selectable).
+  table.addEventListener('mousedown', function (e) {
+    var h = e.target.closest('.tree-handle:not(.off)');
+    rows().forEach(function (r) { r.draggable = false; });
+    if (h) h.closest('tr').draggable = true;
+  });
+  table.addEventListener('dragstart', function (e) {
+    var row = e.target.closest('tr[data-page]');
+    if (!row || !row.draggable) { e.preventDefault(); return; }
+    dragged = row; branch = under(row);
+    e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', row.dataset.id);
+    setTimeout(function () { [row].concat(branch).forEach(function (r) { r.classList.add('dragging'); }); }, 0);
+  });
+  table.addEventListener('dragover', function (e) {
+    var row = e.target.closest('tr[data-id]');
+    // A page moves inside its own project only.
+    if (!dragged || !row || row === dragged || branch.indexOf(row) >= 0 || row.dataset.app !== dragged.dataset.app) { clear(); return; }
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    var box = row.getBoundingClientRect(), y = (e.clientY - box.top) / box.height;
+    var z = y < 0.3 ? 'before' : y > 0.7 ? 'after' : 'inside';
+    if (row !== over || z !== zone) { clear(); over = row; zone = z; row.classList.add('drop-' + z); }
+  });
+  table.addEventListener('dragleave', function (e) { if (!table.contains(e.relatedTarget)) clear(); });
+  table.addEventListener('dragend', function () {
+    rows().forEach(function (r) { r.classList.remove('dragging'); r.draggable = false; });
+    clear(); dragged = null; branch = [];
+  });
+  table.addEventListener('drop', function (e) {
+    if (!dragged || !over) return;
+    e.preventDefault();
+    var id = dragged.dataset.id, parent = zone === 'inside' ? over.dataset.id : over.dataset.parent;
+    // The new parent's pages in their order, the dragged one put in its place.
+    var ids = rows().filter(function (r) { return r.dataset.app === dragged.dataset.app && r.dataset.parent === parent && r !== dragged; })
+      .map(function (r) { return r.dataset.id; });
+    if (zone === 'inside') ids.push(id);
+    else {
+      var at = ids.indexOf(over.dataset.id);
+      if (at < 0) ids.push(id); else ids.splice(zone === 'before' ? at : at + 1, 0, id);
+    }
+    form.elements.id.value = id; form.elements.parent.value = parent; form.elements.ids.value = ids.join(',');
+    form.setAttribute('action', '/apps/' + dragged.dataset.app + '/pages/order');
+    form.submit();
+  });
+})();
+</script>
+{{end}}
+{{if .ListProjects}}
+<dialog id="new-page" aria-labelledby="new-page-title">
+  <form method="post" action="/apps/{{(index .ListProjects 0).PublicID}}/pages/new" class="dialog-form">
     {{.CSRFField}}
-    <h2 id="new-entry-title">{{.L.T "New entry"}}</h2>
-    <label>{{.L.T "Template"}}
-      <select name="template" required data-action>
-        {{range .Templates}}<option value="{{.ID}}" data-action="/apps/{{.Project.PublicID}}/pages/entries">{{if not $.Project}}{{.Project.Name}} — {{end}}{{.Name}}</option>{{end}}
-      </select></label>
+    <h2 id="new-page-title">{{.L.T "New page"}}</h2>
+    {{if .Project}}<input type="hidden" data-fixed-action="/apps/{{.Project.PublicID}}/pages/new">{{else if gt (len .ListProjects) 1}}<label>{{.L.T "Project"}}
+      <select data-action required>{{range .ListProjects}}{{if $.Grants.Can .PublicID "templates" "edit"}}<option data-action="/apps/{{.PublicID}}/pages/new">{{.Name}}</option>{{end}}{{end}}</select></label>{{end}}
     <label>{{.L.T "Name"}}<input name="name" maxlength="200" required></label>
-    <label><span>{{.L.T "Address"}} <span class="muted">{{.L.T "optional: made from the name"}}</span></span><input name="slug" maxlength="200" placeholder="my-entry"></label>
+    <label><span>{{.L.T "Address"}} <span class="muted">{{.L.T "optional: made from the name"}}</span></span><input name="slug" maxlength="200" placeholder="/about"></label>
+    <p class="muted small">{{.L.T "An empty page: draw it in the page editor, give it custom fields with + in the list."}}</p>
     <div class="dialog-actions"><button type="button" class="text" data-close>{{.L.T "Cancel"}}</button><button>{{.L.T "Create"}}</button></div>
   </form>
 </dialog>
+<script>(function () { var f = document.querySelector('#new-page [data-fixed-action]'); if (f) f.form.action = f.getAttribute('data-fixed-action'); })();</script>
 {{end}}
 {{end}}
 {{end}}

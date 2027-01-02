@@ -23,6 +23,7 @@ import (
 	"luna-dashboard/app/locale"
 	"luna-dashboard/app/models"
 	"luna-dashboard/app/pagesapi"
+	"luna-dashboard/app/scriptsapi"
 	"luna-dashboard/app/sessions"
 	"luna-dashboard/app/users"
 )
@@ -78,12 +79,18 @@ type list struct {
 	scope    []models.Application // the ones the table shows
 	project  *models.Application
 	q        string
+	in       string   // the field the search looks in ("" — every one)
+	ins      []Option // the fields it can look in
 	sort     string
 	desc     bool
 	page     int
 	mu       sync.Mutex
 	problems []Problem
 	more     []string // projects with more rows than perProject
+	tick     *Bulk    // the list's bulk actions (nil: none)
+	// creatable are the projects the signed-in person may add to in this
+	// list's section (their own, and shared ones at "edit").
+	creatable []models.Application
 }
 
 func (h Lists) open(c *web.Ctx, defSort string, defDesc bool) (*list, error) {
@@ -95,11 +102,21 @@ func (h Lists) open(c *web.Ctx, defSort string, defDesc bool) (*list, error) {
 	if err != nil {
 		return nil, err
 	}
-	all, err := svc.AppsOf(c.Context(), uid)
+	// The developer's own projects and the ones shared with them that
+	// have this list's section (the sidebar's key is the section's).
+	shared, err := svc.AppsFor(c.Context(), uid, sectionOf(c.R.URL.Path), apps.View)
+	all := make([]models.Application, 0, len(shared))
+	var creatable []models.Application // the ones the section can be added to in
+	for _, sh := range shared {
+		all = append(all, sh.Application)
+		if sh.Access.Can(sectionOf(c.R.URL.Path), apps.Edit) {
+			creatable = append(creatable, sh.Application)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
-	ls := &list{c: c, l: locale.Detect(c.R), all: all, q: strings.TrimSpace(c.Query("q")), sort: c.Query("sort"), page: 1}
+	ls := &list{c: c, l: locale.Detect(c.R), all: all, creatable: creatable, q: strings.TrimSpace(c.Query("q")), in: c.Query("in"), sort: c.Query("sort"), page: 1}
 	ls.project = currentProject(c.R, all)
 	if ls.project != nil {
 		ls.scope = []models.Application{*ls.project}
@@ -153,6 +170,8 @@ func serviceMessage(l *locale.Lang, err error) string {
 		return l.T("luna-files is not connected to this dashboard (LUNA_FILES_URL and LUNA_FILES_TOKEN).")
 	case errors.Is(err, formsapi.ErrNotConfigured):
 		return l.T("luna-forms is not connected to this dashboard (LUNA_FORMS_URL and LUNA_FORMS_TOKEN).")
+	case errors.Is(err, scriptsapi.ErrNotConfigured):
+		return l.T("luna-scripts is not connected to this dashboard (LUNA_SCRIPTS_URL and LUNA_SCRIPTS_TOKEN).")
 	case errors.Is(err, authapi.ErrNotConfigured):
 		return l.T("luna-auth is not connected to this dashboard (LUNA_AUTH_URL and LUNA_AUTH_TOKEN).")
 	}
@@ -180,6 +199,9 @@ func (ls *list) url(set map[string]string) string {
 
 // cols makes the headers: key "" is not sortable.
 func (ls *list) cols(defs ...[3]string) []Col {
+	if ls.tick != nil { // the ticks of the bulk actions, first
+		defs = append([][3]string{{"", "", "tick"}}, defs...)
+	}
 	out := make([]Col, len(defs))
 	for i, d := range defs {
 		key, title, class := d[0], d[1], d[2]
@@ -254,6 +276,38 @@ func (ls *list) matches(fields ...string) bool {
 	return true
 }
 
+// searchIn names the fields the list's search can be kept to, as pairs of
+// a key and its title ("name", "Name", …): the "Search in" choice of the
+// filters. The keys are the ones has is given.
+func (ls *list) searchIn(pairs ...string) {
+	known := false
+	ls.ins = []Option{{Value: "", Title: ls.l.T("Everywhere")}}
+	for i := 0; i+1 < len(pairs); i += 2 {
+		known = known || pairs[i] == ls.in
+		ls.ins = append(ls.ins, Option{Value: pairs[i], Title: ls.l.T(pairs[i+1]), Selected: pairs[i] == ls.in})
+	}
+	if !known {
+		ls.in = ""
+	}
+	ls.ins[0].Selected = ls.in == ""
+}
+
+// has is the search over a row's named fields, given as pairs of a key and
+// its value: every word somewhere in them, or in the one field the search
+// is kept to.
+func (ls *list) has(pairs ...string) bool {
+	if ls.q == "" {
+		return true
+	}
+	var fields []string
+	for i := 0; i+1 < len(pairs); i += 2 {
+		if ls.in == "" || ls.in == pairs[i] {
+			fields = append(fields, pairs[i+1])
+		}
+	}
+	return ls.matches(fields...)
+}
+
 // projectOptions is the project filter.
 func (ls *list) projectOptions() []Option {
 	out := []Option{{Value: "", Title: ls.l.T("All projects"), Selected: ls.project == nil}}
@@ -276,7 +330,7 @@ func (ls *list) options(current string, pairs ...string) []Option {
 func (ls *list) filtering() bool {
 	for k, v := range ls.c.R.URL.Query() {
 		switch k {
-		case "sort", "dir", "page", "project", "saved":
+		case "sort", "dir", "page", "project", "saved", "in", "frame", "all", "view":
 		default:
 			if len(v) > 0 && v[0] != "" {
 				return true
@@ -292,7 +346,12 @@ func (ls *list) data(extra map[string]any) map[string]any {
 		"Q": ls.q, "Problems": ls.problems, "More": ls.more, "Filtered": ls.project,
 		"ProjectOptions": ls.projectOptions(), "Sort": ls.sort, "Desc": ls.desc,
 		"ResetURL": ls.c.R.URL.Path, "Single": len(ls.all) == 1, "Filtering": ls.filtering(),
+		"In": ls.in, "InOptions": ls.ins,
 	}
+	if ls.tick != nil {
+		d["Bulk"] = ls.tick
+	}
+	d["ListProjects"] = ls.creatable
 	for k, v := range extra {
 		d[k] = v
 	}
@@ -304,97 +363,89 @@ func byTime(a, b time.Time) int { return a.Compare(b) }
 
 /* ---------------- pages ---------------- */
 
-// PageRow is a page of a project's site.
+// PageRow is a page of a project's site: a design (a template), with the
+// custom fields its data is filled in through and the pages made of them.
 type PageRow struct {
 	pagesapi.Page
 	Project models.Application
+	// The custom fields (a template of luna-pages' content): "" — none yet.
+	FieldsID   string
+	FieldsName string
+	FieldCount int
+	// Records: the pages filled in through the fields that show this design.
+	Records int
+	// The tree (one project, nothing filtered): the page above and how
+	// deep the row is.
+	Parent string
+	Depth  int
+	// Heads: the first row of its project in the tree of all projects (the
+	// project's heading stands above it), and how many pages follow.
+	Heads int
 }
 
-// Entry reports whether the page is an entry of a template.
-func (r PageRow) Entry() bool { return r.PageKind == "entry" }
+// Home reports whether the page is the site's home (the page at "/"),
+// which is never deleted.
+func (r PageRow) Home() bool { return strings.TrimSpace(r.Slug) == "/" }
 
 // Published reports whether the page is live.
 func (r PageRow) Published() bool { return r.Status == "published" }
 
-// Templates is /templates: the designs of the sites. A picked project opens
-// its page editor (luna-studio) right away; all projects list their pages
-// (not the data records: they are in Pages) to open one's editor.
-func (h Lists) Templates(c *web.Ctx) error {
-	ls, err := h.open(c, "updated", true)
-	if err != nil {
-		return err
+// treeOf orders rows as a tree, depth first: siblings by position, then
+// name. A row whose parent is not among the rows is at the top.
+func treeOf(rows []PageRow) []PageRow {
+	byID := map[string]bool{}
+	for _, r := range rows {
+		byID[r.ID] = true
 	}
-	if ls.project != nil && c.Query("list") == "" {
-		return c.Redirect(http.StatusSeeOther, "/apps/"+ls.project.PublicID+"/pages")
+	kids := map[string][]PageRow{}
+	for _, r := range rows {
+		if !byID[r.Parent] || r.Parent == r.ID {
+			r.Parent = ""
+		}
+		kids[r.Parent] = append(kids[r.Parent], r)
 	}
-	cl, err := fullstack.Make[*pagesapi.Client](h.App)
-	if err != nil {
-		return err
+	for k := range kids {
+		slices.SortStableFunc(kids[k], func(a, b PageRow) int {
+			return cmp.Or(cmp.Compare(a.Position, b.Position), byString(a.Name, b.Name))
+		})
 	}
-	status := c.Query("status")
-	var rows []PageRow
-	ls.each(func(ctx context.Context, a models.Application) error {
-		if !cl.Configured() {
-			return pagesapi.ErrNotConfigured
-		}
-		items, err := cl.Pages(ctx, a.PublicID)
-		if err != nil {
-			return err
-		}
-		if len(items) > perProject {
-			items = items[:perProject]
-			ls.truncated(a)
-		}
-		ls.mu.Lock()
-		defer ls.mu.Unlock()
-		for _, p := range items {
-			if status != "" && (p.Status == "published") != (status == "published") {
+	out := make([]PageRow, 0, len(rows))
+	seen := map[string]bool{}
+	var walk func(parent string, depth int)
+	walk = func(parent string, depth int) {
+		for _, r := range kids[parent] {
+			if seen[r.ID] || depth > 32 {
 				continue
 			}
-			if p.DataOf != nil {
-				continue // a data record: Pages
-			}
-			if !ls.matches(p.Name, p.Slug, a.Name) {
-				continue
-			}
-			rows = append(rows, PageRow{p, a})
+			seen[r.ID] = true
+			r.Depth = depth
+			out = append(out, r)
+			walk(r.ID, depth+1)
 		}
-		return nil
-	})
-	sortBy(ls, rows, map[string]func(a, b PageRow) int{
-		"name":    func(a, b PageRow) int { return byString(a.Name, b.Name) },
-		"slug":    func(a, b PageRow) int { return byString(a.Slug, b.Slug) },
-		"status":  func(a, b PageRow) int { return byString(a.Status, b.Status) },
-		"project": func(a, b PageRow) int { return byString(a.Project.Name, b.Project.Name) },
-		"updated": func(a, b PageRow) int { return byTime(a.UpdatedAt, b.UpdatedAt) },
-	}, "updated")
-	shown, pager := paged(ls, rows)
-	cols := ls.cols([3]string{"name", "Name", "name"}, [3]string{"slug", "Address", ""},
-		[3]string{"status", "Status", ""}, [3]string{"project", "Project", ""}, [3]string{"updated", "Updated", ""}, [3]string{"", "", "actions"})
-	return c.HTML(http.StatusOK, "pages/lists/templates", page(h.App, c, ls.data(map[string]any{
-		"Rows": shown, "Cols": cols, "Pager": pager,
-		"StatusOptions": ls.options(status, "", "Any status", "published", "Published", "draft", "Draft"),
-	})))
+	}
+	walk("", 0)
+	for _, r := range rows { // a loop of parents, were there one: still shown
+		if !seen[r.ID] {
+			r.Parent, r.Depth = "", 0
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
-/* ---------------- pages (the data: entries of templates) ---------------- */
-
-// EntryRow is an entry: a page filled in through its template's form.
-type EntryRow struct {
-	pagesapi.Entry
-	Template string
-	Project  models.Application
-}
-
-// TemplateChoice is a template a new entry can use.
-type TemplateChoice struct {
+// LooseFields are custom fields no page shows (made before they were tied
+// to a page, or left by a deleted one).
+type LooseFields struct {
 	Project models.Application
 	ID      string
 	Name    string
 }
 
-// Pages is /pages: the data of the pages, the entries of every template
-// (data records and the pages' own), edited in their forms.
+// Pages is /pages: the pages of the sites (their designs, "templates"), of
+// one project or of all, as the site's tree. A page's custom fields, the
+// pages filled in through them and its SEO open in popups over the list;
+// the page editor (luna-studio) is heavy, so it opens only from a row's
+// Edit, on that page.
 func (h Lists) Pages(c *web.Ctx) error {
 	ls, err := h.open(c, "updated", true)
 	if err != nil {
@@ -404,12 +455,17 @@ func (h Lists) Pages(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
-	status, tpl := c.Query("status"), c.Query("template")
-	var rows []EntryRow
-	var choices []TemplateChoice
+	ls.searchIn("name", "Name", "address", "Address", "fields", "Custom Fields", "project", "Project")
+	status, data := c.Query("status"), c.Query("data")
+	var rows []PageRow
+	var loose []LooseFields
 	ls.each(func(ctx context.Context, a models.Application) error {
 		if !cl.Configured() {
 			return pagesapi.ErrNotConfigured
+		}
+		items, err := cl.Pages(ctx, a.PublicID)
+		if err != nil {
+			return err
 		}
 		templates, err := cl.Templates(ctx, a.PublicID)
 		if err != nil {
@@ -419,81 +475,141 @@ func (h Lists) Pages(c *web.Ctx) error {
 		if err != nil {
 			return err
 		}
-		// A data record's address and state are its page's.
-		pages, err := cl.Pages(ctx, a.PublicID)
+		byID := map[string]pagesapi.Template{}
+		for _, t := range templates {
+			byID[t.ID] = t
+		}
+		// A page's fields: its own entry (the page's id) names the template.
+		of := map[string]string{}
+		for _, e := range entries {
+			of[e.ID] = e.TemplateID
+		}
+		records := map[string]int{}
+		for _, p := range items {
+			if p.DataOf != nil {
+				records[*p.DataOf]++
+			}
+		}
+		// Pages narrowed to some pages: only they are listed.
+		acc, err := accessIn(h.App, c, &a)
 		if err != nil {
 			return err
 		}
-		byID := map[string]pagesapi.Page{}
-		for _, p := range pages {
-			byID[p.ID] = p
-		}
-		for i := range entries {
-			if p, ok := byID[entries[i].ID]; ok {
-				if entries[i].Slug == "" {
-					entries[i].Slug = p.Slug
-				}
-				if p.DataOf != nil {
-					entries[i].Status = p.Status
-				}
-			}
-		}
-		if len(entries) > perProject {
-			entries = entries[:perProject]
-			ls.truncated(a)
-		}
-		names := map[string]string{}
+		narrowed := acc.Narrowed(apps.SecPages)
+		shown := 0
+		used := map[string]bool{}
 		ls.mu.Lock()
 		defer ls.mu.Unlock()
-		for _, t := range templates {
-			names[t.ID] = t.Name
-			choices = append(choices, TemplateChoice{a, t.ID, t.Name})
+		for _, p := range items {
+			if p.DataOf != nil {
+				continue // a page filled in through another's fields: its popup
+			}
+			if !acc.Sees(apps.SecPages, p.ID) {
+				continue
+			}
+			row := PageRow{Page: p, Project: a, Records: records[p.ID], FieldsID: of[p.ID]}
+			if row.FieldsID == "" && p.TemplateID != nil {
+				row.FieldsID = *p.TemplateID
+			}
+			if p.ParentID != nil {
+				row.Parent = *p.ParentID
+			}
+			if t, ok := byID[row.FieldsID]; ok {
+				row.FieldsName, row.FieldCount = t.Name, len(t.Fields)
+				used[t.ID] = true
+			} else {
+				row.FieldsID = "" // the template is gone
+			}
+			if status != "" && (p.Status == "published") != (status == "published") {
+				continue
+			}
+			if data == "with" && row.FieldsID == "" || data == "without" && row.FieldsID != "" {
+				continue
+			}
+			if !ls.has("name", p.Name, "address", PagePath(p.Slug), "fields", row.FieldsName, "project", a.Name) {
+				continue
+			}
+			if shown++; shown > perProject {
+				ls.truncated(a)
+				break
+			}
+			rows = append(rows, row)
 		}
-		for _, e := range entries {
-			name := names[e.TemplateID]
-			if name == "" {
-				name = e.TemplateID
+		for _, t := range templates {
+			if !used[t.ID] && !narrowed {
+				loose = append(loose, LooseFields{a, t.ID, t.Name})
 			}
-			if status != "" && (e.Status == "published") != (status == "published") {
-				continue
-			}
-			if tpl != "" && name != tpl {
-				continue
-			}
-			if !ls.matches(e.Name, e.Slug, name, a.Name) {
-				continue
-			}
-			rows = append(rows, EntryRow{e, name, a})
 		}
 		return nil
 	})
-	slices.SortFunc(choices, func(a, b TemplateChoice) int {
+	slices.SortFunc(loose, func(a, b LooseFields) int {
 		return cmp.Or(byString(a.Project.Name, b.Project.Name), byString(a.Name, b.Name))
 	})
-	sortBy(ls, rows, map[string]func(a, b EntryRow) int{
-		"name":     func(a, b EntryRow) int { return byString(a.Name, b.Name) },
-		"template": func(a, b EntryRow) int { return byString(a.Template, b.Template) },
-		"status":   func(a, b EntryRow) int { return byString(a.Status, b.Status) },
-		"project":  func(a, b EntryRow) int { return byString(a.Project.Name, b.Project.Name) },
-		"updated":  func(a, b EntryRow) int { return byTime(a.UpdatedAt, b.UpdatedAt) },
+	sortBy(ls, rows, map[string]func(a, b PageRow) int{
+		"fields": func(a, b PageRow) int {
+			return cmp.Or(byString(a.FieldsName, b.FieldsName), cmp.Compare(a.Records, b.Records))
+		},
+		"name":    func(a, b PageRow) int { return byString(a.Name, b.Name) },
+		"slug":    func(a, b PageRow) int { return byString(a.Slug, b.Slug) },
+		"status":  func(a, b PageRow) int { return byString(a.Status, b.Status) },
+		"project": func(a, b PageRow) int { return byString(a.Project.Name, b.Project.Name) },
+		"updated": func(a, b PageRow) int { return byTime(a.UpdatedAt, b.UpdatedAt) },
 	}, "updated")
-	shown, pager := paged(ls, rows)
-	cols := ls.cols([3]string{"name", "Name", "name"}, [3]string{"template", "Template", ""}, [3]string{"", "Address", ""},
+	// Nothing searched, filtered or sorted by a column: the site's tree (the
+	// nesting the page editor keeps, which breadcrumbs follow), whole, in
+	// its own order; rows can be moved in it.
+	// Over all projects: each project's tree, one after another.
+	tree := ls.q == "" && status == "" && data == "" && c.Query("sort") == ""
+	var shown []PageRow
+	var pager Pager
+	if tree {
+		by := map[string][]PageRow{}
+		var order []models.Application
+		for _, r := range rows {
+			if by[r.Project.PublicID] == nil {
+				order = append(order, r.Project)
+			}
+			by[r.Project.PublicID] = append(by[r.Project.PublicID], r)
+		}
+		slices.SortStableFunc(order, func(a, b models.Application) int { return byString(a.Name, b.Name) })
+		for _, a := range order {
+			t := treeOf(by[a.PublicID])
+			if ls.project == nil && len(t) > 0 {
+				t[0].Heads = len(t)
+			}
+			shown = append(shown, t...)
+		}
+		if n := len(shown); n > 0 {
+			pager = Pager{From: 1, To: n, Total: n}
+		}
+		ls.sort = "" // no column orders a tree
+	} else {
+		shown, pager = paged(ls, rows)
+	}
+	ls.bulk("templates")
+	cols := ls.cols([3]string{"name", "Name", "name"}, [3]string{"slug", "Address", ""}, [3]string{"fields", "Custom Fields", ""},
 		[3]string{"status", "Status", ""}, [3]string{"project", "Project", ""}, [3]string{"updated", "Updated", ""}, [3]string{"", "", "actions"})
-	// The template filter: the names, once each.
-	tplOpts := []Option{{Value: "", Title: ls.l.T("Any template"), Selected: tpl == ""}}
-	seen := map[string]bool{}
-	for _, ch := range choices {
-		if !seen[ch.Name] {
-			seen[ch.Name] = true
-			tplOpts = append(tplOpts, Option{Value: ch.Name, Title: ch.Name, Selected: tpl == ch.Name})
+	return c.HTML(http.StatusOK, "pages/lists/pages", page(h.App, c, ls.data(map[string]any{
+		"Rows": shown, "Cols": cols, "Pager": pager, "Loose": loose,
+		"Tree": tree, "CanTree": !tree, "Did": c.Query("saved"),
+		"StatusOptions": ls.options(status, "", "Any status", "published", "Published", "draft", "Draft"),
+		"DataOptions":   ls.options(data, "", "With and without fields", "with", "With custom fields", "without", "Without custom fields"),
+	})))
+}
+
+// Merged is /templates and /fields: both lists are the Pages list now.
+func (h Lists) Merged(c *web.Ctx) error {
+	q := url.Values{}
+	for _, k := range []string{"project", "q"} {
+		if v := c.Query(k); v != "" {
+			q.Set(k, v)
 		}
 	}
-	return c.HTML(http.StatusOK, "pages/lists/pages", page(h.App, c, ls.data(map[string]any{
-		"Rows": shown, "Cols": cols, "Pager": pager, "Templates": choices,
-		"StatusOptions":   ls.options(status, "", "Any status", "published", "Published", "draft", "Draft"),
-		"TemplateOptions": tplOpts,
-	})))
+	to := "/pages"
+	if len(q) > 0 {
+		to += "?" + q.Encode()
+	}
+	return c.Redirect(http.StatusSeeOther, to)
 }
 
 /* ---------------- files ---------------- */
@@ -515,28 +631,56 @@ func (h Lists) Files(c *web.Ctx) error {
 		return err
 	}
 	kind, vis := c.Query("type"), c.Query("visibility")
+	ls.searchIn("name", "Name", "type", "Type", "project", "Project")
+	// Nothing searched, filtered or sorted: files lie in their projects'
+	// folders. A picked project opens its own folder (the file browser);
+	// all projects are shown as folders. ?all=1 is the one list of files.
+	if ls.q == "" && kind == "" && vis == "" && c.Query("sort") == "" && c.Query("all") == "" && c.Query("page") == "" && c.Query("saved") == "" {
+		if ls.project != nil {
+			return c.Redirect(http.StatusSeeOther, "/apps/"+ls.project.PublicID+"/files")
+		}
+		return h.fileProjects(c, ls, cl)
+	}
+	// luna-files searches names; another field is looked for here, among
+	// the project's latest files.
+	byName := ""
+	if ls.in == "" || ls.in == "name" {
+		byName = ls.q
+	}
 	var rows []FileRow
 	ls.each(func(ctx context.Context, a models.Application) error {
 		if !cl.Configured() {
 			return filesapi.ErrNotConfigured
 		}
-		p, err := cl.Files(ctx, a.PublicID, filesapi.Query{All: true, Search: ls.q, Images: kind == "image", Limit: perProject})
+		p, err := cl.Files(ctx, a.PublicID, filesapi.Query{All: true, Search: byName, Images: kind == "image", Limit: perProject})
 		if err != nil {
 			return err
 		}
 		if p.Total > len(p.Data) {
 			ls.truncated(a)
 		}
+		// Files narrowed to some folders: only what lies in them.
+		acc, err := accessIn(h.App, c, &a)
+		if err != nil {
+			return err
+		}
+		sc, err := filesScope(ctx, cl, acc, a.PublicID)
+		if err != nil {
+			return err
+		}
 		ls.mu.Lock()
 		defer ls.mu.Unlock()
 		for _, f := range p.Data {
+			if !sc.hasFile(f) {
+				continue
+			}
 			if vis != "" && f.Visibility != vis {
 				continue
 			}
 			if kind == "other" && f.IsImage() {
 				continue
 			}
-			if !ls.matches(f.Name, f.Mime, a.Name) {
+			if byName == "" && !ls.has("type", f.Mime+" "+FileKind(f.Name, f.Mime), "project", a.Name) {
 				continue
 			}
 			rows = append(rows, FileRow{f, a})
@@ -551,12 +695,48 @@ func (h Lists) Files(c *web.Ctx) error {
 		"updated": func(a, b FileRow) int { return byTime(a.UpdatedAt, b.UpdatedAt) },
 	}, "updated")
 	shown, pager := paged(ls, rows)
+	ls.bulk("files")
 	cols := ls.cols([3]string{"", "", "thumb"}, [3]string{"name", "Name", "name"}, [3]string{"type", "Type", ""}, [3]string{"size", "Size", ""},
 		[3]string{"", "Access", ""}, [3]string{"project", "Project", ""}, [3]string{"updated", "Updated", ""}, [3]string{"", "", "actions"})
 	return c.HTML(http.StatusOK, "pages/lists/files", page(h.App, c, ls.data(map[string]any{
 		"Rows": shown, "Cols": cols, "Pager": pager,
 		"TypeOptions":       ls.options(kind, "", "Any type", "image", "Images", "other", "Other files"),
 		"VisibilityOptions": ls.options(vis, "", "Any access", "public", "Public", "private", "Private"),
+	})))
+}
+
+// ProjectFolder is a project as the folder of its files.
+type ProjectFolder struct {
+	Project models.Application
+	filesapi.Usage
+	Known bool // luna-files answered
+}
+
+// fileProjects shows the projects as folders: each holds its own files.
+func (h Lists) fileProjects(c *web.Ctx, ls *list, cl *filesapi.Client) error {
+	rows := make([]ProjectFolder, len(ls.scope))
+	index := map[string]int{}
+	for i, a := range ls.scope {
+		rows[i].Project = a
+		index[a.PublicID] = i
+	}
+	ls.each(func(ctx context.Context, a models.Application) error {
+		if !cl.Configured() {
+			return filesapi.ErrNotConfigured
+		}
+		u, err := cl.Usage(ctx, a.PublicID)
+		if err != nil {
+			return err
+		}
+		ls.mu.Lock()
+		defer ls.mu.Unlock()
+		rows[index[a.PublicID]].Usage, rows[index[a.PublicID]].Known = u, true
+		return nil
+	})
+	slices.SortStableFunc(rows, func(a, b ProjectFolder) int { return byString(a.Project.Name, b.Project.Name) })
+	view := filesView(c)
+	return c.HTML(http.StatusOK, "pages/lists/files_projects", page(h.App, c, ls.data(map[string]any{
+		"Rows": rows, "View": view, "Pager": Pager{Total: len(rows)},
 	})))
 }
 
@@ -579,12 +759,19 @@ func (h Lists) Users(c *web.Ctx) error {
 		return err
 	}
 	verified := c.Query("verified")
+	ls.searchIn("email", "Email", "username", "Username", "project", "Project")
+	// luna-auth searches emails and usernames; a project's name is looked
+	// for here.
+	byUser := ls.q
+	if ls.in == "project" {
+		byUser = ""
+	}
 	var rows []UserRow
 	ls.each(func(ctx context.Context, a models.Application) error {
 		if !cl.Configured() {
 			return authapi.ErrNotConfigured
 		}
-		p, err := cl.Users(ctx, a.PublicID, ls.q, 1, 100) // luna-auth's largest page
+		p, err := cl.Users(ctx, a.PublicID, byUser, 1, 100) // luna-auth's largest page
 		if err != nil {
 			return err
 		}
@@ -595,6 +782,9 @@ func (h Lists) Users(c *web.Ctx) error {
 		defer ls.mu.Unlock()
 		for _, u := range p.Data {
 			if verified != "" && u.EmailVerified != (verified == "yes") {
+				continue
+			}
+			if ls.in != "" && !ls.has("email", u.Email, "username", u.Name(), "project", a.Name) {
 				continue
 			}
 			rows = append(rows, UserRow{u, a})
@@ -609,6 +799,7 @@ func (h Lists) Users(c *web.Ctx) error {
 		"created":  func(a, b UserRow) int { return byTime(a.CreatedAt, b.CreatedAt) },
 	}, "created")
 	shown, pager := paged(ls, rows)
+	ls.bulk("users")
 	cols := ls.cols([3]string{"email", "Email", "name"}, [3]string{"username", "Username", ""}, [3]string{"verified", "Email confirmed", ""},
 		[3]string{"project", "Project", ""}, [3]string{"created", "Registered", ""}, [3]string{"", "", "actions"})
 	return c.HTML(http.StatusOK, "pages/lists/users", page(h.App, c, ls.data(map[string]any{

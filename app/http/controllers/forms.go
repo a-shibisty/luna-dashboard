@@ -15,6 +15,7 @@ import (
 	"fullstack"
 	"fullstack/web"
 
+	"luna-dashboard/app/apps"
 	"luna-dashboard/app/formsapi"
 	"luna-dashboard/app/models"
 )
@@ -30,6 +31,39 @@ func (h Forms) current(c *web.Ctx) (*formsapi.Client, *models.Application, error
 	_, a, err := Apps(h).current(c)
 	if err != nil {
 		return nil, nil, err
+	}
+	// Forms narrowed to some forms: every address of this controller names
+	// its form ({form}, or the forwarded path forms/<id>/…); one that names
+	// none — a new form, the list of forms — is not for such a member.
+	acc, err := accessIn(h.App, c, a)
+	if err != nil {
+		return nil, nil, err
+	}
+	if acc.Narrowed(apps.SecForms) {
+		id := c.Param("form")
+		proxy := strings.Contains(c.R.Pattern, "/forms/api/")
+		if proxy {
+			seg := strings.Split(c.Param("path"), "/")
+			switch {
+			case len(seg) == 1 && seg[0] == "info":
+				id = "" // where forms post to: nothing of a form
+			case len(seg) >= 2 && seg[0] == "forms":
+				id = seg[1]
+			default:
+				c.W.Header().Set("X-Luna-Denied", "scope")
+				return nil, nil, web.ErrNotFound
+			}
+			if id == "" {
+				cl, err := fullstack.Make[*formsapi.Client](h.App)
+				return cl, a, err
+			}
+		}
+		if id == "" || !acc.Sees(apps.SecForms, id) {
+			if proxy {
+				c.W.Header().Set("X-Luna-Denied", "scope")
+			}
+			return nil, nil, web.ErrNotFound
+		}
 	}
 	cl, err := fullstack.Make[*formsapi.Client](h.App)
 	return cl, a, err
@@ -315,6 +349,8 @@ func (h Lists) Forms(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
+	ls.searchIn("name", "Name", "project", "Project")
+	ls.searchIn("name", "Name", "project", "Project")
 	cl, err := fullstack.Make[*formsapi.Client](h.App)
 	if err != nil {
 		return err
@@ -332,8 +368,16 @@ func (h Lists) Forms(c *web.Ctx) error {
 			list = list[:perProject]
 			ls.truncated(a)
 		}
+		// Forms narrowed to some forms: only they are listed.
+		acc, err := accessIn(h.App, c, &a)
+		if err != nil {
+			return err
+		}
 		for _, f := range list {
-			if !ls.matches(f.Name, a.Name) {
+			if !acc.Sees(apps.SecForms, f.ID) {
+				continue
+			}
+			if !ls.has("name", f.Name, "project", a.Name) {
 				continue
 			}
 			p, err := cl.Submissions(ctx, a.PublicID, f.ID, 1, 0)
@@ -364,10 +408,11 @@ func (h Lists) Forms(c *web.Ctx) error {
 		"last":        func(a, b FormRow) int { return byTime(last(a), last(b)) },
 	}, "last")
 	shown, pager := paged(ls, rows)
+	ls.bulk("forms")
 	cols := ls.cols([3]string{"name", "Form", "name"}, [3]string{"", "Fields", ""}, [3]string{"submissions", "Submissions", ""},
 		[3]string{"last", "Last submission", ""}, [3]string{"project", "Project", ""}, [3]string{"", "", "actions"})
 	return c.HTML(http.StatusOK, "pages/lists/forms", page(h.App, c, ls.data(map[string]any{
-		"Rows": shown, "Cols": cols, "Pager": pager,
+		"Rows": shown, "Cols": cols, "Pager": pager, "Did": c.Query("saved"),
 	})))
 }
 

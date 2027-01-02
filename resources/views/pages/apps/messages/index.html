@@ -1,0 +1,73 @@
+{{define "title"}}{{.L.T "Messages"}} · {{.Application.Name}} · {{.App}}{{end}}
+{{define "content"}}
+<p><a href="/messages?project=">← {{.L.T "Messages"}}</a></p>
+<div class="page-head">
+  <div><h1>{{.L.T "Messages"}} <span class="muted">· {{.Application.Name}}</span></h1>
+    {{if not .Problem}}<div class="sub">{{.L.T "The project's address:"}} <code>{{.Box.Address}}</code> <button type="button" class="text" data-copy="{{.Box.Address}}" data-copied="{{.L.T "Copied"}}">{{icon "content_copy"}}{{.L.T "Copy"}}</button></div>{{end}}</div>
+  {{if not .Problem}}<div class="tools">{{if $.Grants.Can $.Application.PublicID "messages" "edit"}}<a class="btn" href="/apps/{{.Application.PublicID}}/messages/write">{{icon "edit"}}{{.L.T "Write"}}</a>{{end}}</div>{{end}}
+</div>
+{{with .Problem}}<p class="error">{{$.L.T .}}</p>{{else}}
+{{if eq .Did "sent"}}<p class="alert info" role="status">{{.L.T "The letter was handed to the mail server."}}</p>{{end}}
+{{if eq .Did "saved"}}<p class="alert info" role="status">{{.L.T "The draft is saved."}}</p>{{end}}
+{{if eq .Did "deleted"}}<p class="alert info" role="status">{{.L.T "Deleted."}}</p>{{end}}
+{{if eq .Did "moved"}}<p class="alert info" role="status">{{.L.T "Moved."}}</p>{{end}}
+{{if eq .Did "unread"}}<p class="alert info" role="status">{{.L.T "Marked as unread."}}</p>{{end}}
+{{if eq .Did "done"}}<p class="alert info" role="status">{{.L.T "Done."}}</p>{{end}}
+{{if eq .Did "none"}}<p class="alert" role="alert">{{.L.T "Tick the letters first."}}</p>{{end}}
+{{if eq .Did "emptied"}}<p class="alert info" role="status">{{.L.T "The folder is empty now."}}</p>{{end}}
+<div class="data">
+  <nav class="tabs" aria-label="{{.L.T "Folders"}}">
+    {{range .Box.Folders}}<a {{if eq .Name $.Folder}}class="on" aria-current="page"{{end}} href="/apps/{{$.Application.PublicID}}/messages{{if ne .Name "INBOX"}}?folder={{.Name}}{{end}}">{{$.L.T (folderTitle .Name)}}{{if .Unseen}} <strong>{{.Unseen}}</strong>{{else if and .Messages (or (eq .Name "Drafts") (eq .Name "Junk"))}} {{.Messages}}{{end}}</a>
+    {{end}}
+    {{with .Q}}<a class="found" href="/apps/{{$.Application.PublicID}}/messages{{if ne $.Folder "INBOX"}}?folder={{$.Folder}}{{end}}" title="{{$.L.T "Show all letters"}}">{{icon "close"}}{{.}}</a>{{end}}
+  </nav>
+  <form method="post" action="/apps/{{.Application.PublicID}}/messages/bulk" id="bulk">
+  {{.CSRFField}}<input type="hidden" name="folder" value="{{.Folder}}">
+  {{if .List.Messages}}<div class="bulk">
+    <label for="bulk-action" class="muted">{{.L.T "With the ticked:"}}</label>
+    <select name="action" id="bulk-action">
+      {{if ne .Folder "Drafts"}}<option value="seen">{{.L.T "Mark as read"}}</option>
+      <option value="unseen">{{.L.T "Mark as unread"}}</option>
+      <option value="flag">{{.L.T "Important"}}</option>
+      <option value="unflag">{{.L.T "Not important"}}</option>
+      {{range .Moves}}<option value="move:{{.}}">{{$.L.T "Move to"}}: {{$.L.T (folderTitle .)}}</option>{{end}}{{end}}
+      <option value="delete">{{if eq .Folder "Trash"}}{{.L.T "Delete for good"}}{{else}}{{.L.T "Delete"}}{{end}}</option>
+    </select>
+    <button class="text">{{.L.T "Apply"}}</button>
+  </div>{{end}}
+  <div class="table-wrap"><table class="letters">
+    <thead><tr><th class="tick"><input type="checkbox" id="tick-all" aria-label="{{.L.T "Select all"}}" title="{{.L.T "Select all"}}"></th><th>{{if .Outgoing}}{{.L.T "To"}}{{else}}{{.L.T "From"}}{{end}}</th><th>{{.L.T "Subject line"}}</th><th>{{.L.T "Date"}}</th></tr></thead>
+    <tbody>
+    {{range .List.Messages}}
+    <tr>
+      <td class="tick"><input type="checkbox" name="uid" value="{{.UID}}" aria-label="{{if .Subject}}{{.Subject}}{{else}}{{$.L.T "(no subject)"}}{{end}}"></td>
+      <td class="name">{{if not .Seen}}<strong>{{end}}{{range $i, $p := (who . $.Outgoing)}}{{if $i}}, {{end}}<span title="{{$p.Address}}">{{if $p.Name}}{{$p.Name}}{{else}}{{$p.Address}}{{end}}</span>{{else}}<span class="muted">—</span>{{end}}{{if not .Seen}}</strong>{{end}}</td>
+      <td class="subject"><a href="/apps/{{$.Application.PublicID}}/messages/{{if eq $.Folder "Drafts"}}write?draft={{.UID}}{{else}}{{$.Folder}}/{{.UID}}{{end}}">{{if not .Seen}}<strong>{{end}}{{if .Subject}}{{.Subject}}{{else}}{{$.L.T "(no subject)"}}{{end}}{{if not .Seen}}</strong>{{end}}</a>{{if .Flagged}} <span class="mark" title="{{$.L.T "Important"}}">{{icon "star"}}</span>{{end}}{{if .Attachments}} <span class="mark" title="{{$.L.T "With files"}}">{{icon "attach_file"}}</span>{{end}}{{if .Answered}} <span class="chip">{{$.L.T "answered"}}</span>{{end}}
+        {{with .Snippet}}<div class="muted">{{.}}</div>{{end}}</td>
+      <td class="muted date">{{with .Date}}{{.Local.Format "2006-01-02 15:04"}}{{end}}</td>
+    </tr>
+    {{end}}
+    <tr class="none" {{if .List.Messages}}hidden{{end}}><td colspan="4">{{if .Q}}{{.L.T "Nothing matches."}}{{else if eq .Folder "INBOX"}}{{.L.T "No letters yet. Whatever is sent to the project's address appears here."}}{{else}}{{.L.T "Nothing here."}}{{end}}</td></tr>
+    </tbody>
+  </table></div>
+  </form>
+  <script>
+  (function () {
+    var all = document.getElementById('tick-all'), form = document.getElementById('bulk');
+    if (!all) return;
+    var ticks = function () { return form.querySelectorAll('input[name="uid"]'); };
+    all.addEventListener('change', function () { ticks().forEach(function (t) { t.checked = all.checked; }); });
+    form.addEventListener('change', function (e) {
+      if (e.target.name !== 'uid') return;
+      var n = 0, list = ticks(); list.forEach(function (t) { if (t.checked) n++; });
+      all.checked = n === list.length; all.indeterminate = n > 0 && n < list.length;
+    });
+  })();
+  </script>
+  {{if or .Older (not .Newest)}}<div class="pager">{{if not .Newest}}<a href="/apps/{{.Application.PublicID}}/messages{{if ne .Folder "INBOX"}}?folder={{.Folder}}{{end}}">{{.L.T "Newest"}}</a>{{end}} {{with .Older}}<a href="{{.}}" rel="next">{{$.L.T "Older"}}</a>{{end}}</div>{{end}}
+</div>
+{{if and .List.Messages (or (eq .Folder "Trash") (eq .Folder "Junk"))}}
+{{if $.Grants.Can $.Application.PublicID "messages" "manage"}}<form method="post" action="/apps/{{.Application.PublicID}}/messages/empty" onsubmit="return confirm({{.L.T "Delete every letter of this folder for good?"}})">{{.CSRFField}}<input type="hidden" name="folder" value="{{.Folder}}"><button class="text danger">{{icon "delete"}}{{.L.T "Empty the folder"}}</button></form>{{end}}
+{{end}}
+{{end}}
+{{end}}

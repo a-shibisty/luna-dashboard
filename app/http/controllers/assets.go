@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -25,11 +26,18 @@ type EditorFile struct {
 	Source  string `json:"source"`
 	SHA256  string `json:"sha256"`
 	data    []byte
+	dir     string // "editor" unless set
 }
 
 // URL is where the dashboard serves the file; the hash in the query makes
 // a new version a new URL, so the browser may keep the old one forever.
-func (f EditorFile) URL() string { return "/assets/editor/" + f.File + "?v=" + f.SHA256[:12] }
+func (f EditorFile) URL() string {
+	dir := f.dir
+	if dir == "" {
+		dir = "editor"
+	}
+	return "/assets/" + dir + "/" + f.File + "?v=" + f.SHA256[:12]
+}
 
 var bundle struct {
 	once   sync.Once
@@ -169,6 +177,45 @@ func readBundle(fsys fs.FS) (map[string]*EditorFile, *bundleManifest, error) {
 	return out, &m, nil
 }
 
+// scripting is the script editor's bundle (resources/scripting): blueprintsjs
+// with the flow plugin and the page's logic in one file, built in
+// luna-scripts/editor. Its manifest is checked like the page editor's.
+var scripting struct {
+	once  sync.Once
+	files map[string]*EditorFile
+	err   error
+}
+
+// ScriptingBundle reads the script editor's bundle and checks every file
+// against its manifest.json.
+func ScriptingBundle() (map[string]*EditorFile, error) {
+	scripting.once.Do(func() {
+		scripting.files, _, scripting.err = readBundle(resources.Scripting)
+		if scripting.err == nil {
+			if _, ok := scripting.files["luna-scripting.js"]; !ok {
+				scripting.err = fmt.Errorf("scripting bundle: no luna-scripting.js (see resources/scripting/README.md)")
+			}
+			for _, f := range scripting.files {
+				f.dir = "scripting"
+			}
+		}
+	})
+	return scripting.files, scripting.err
+}
+
+// ScriptingAsset serves a file of the script editor's bundle.
+func ScriptingAsset(c *web.Ctx) error {
+	files, err := ScriptingBundle()
+	if err != nil {
+		return err
+	}
+	f, ok := files[c.Param("file")]
+	if !ok {
+		return web.ErrNotFound
+	}
+	return serveBundleFile(c, f)
+}
+
 // EditorAsset serves a file of the editor's bundle: immutable for a year
 // when asked for by its hash (?v=), five minutes otherwise.
 func EditorAsset(c *web.Ctx) error {
@@ -180,6 +227,11 @@ func EditorAsset(c *web.Ctx) error {
 	if !ok {
 		return web.ErrNotFound
 	}
+	return serveBundleFile(c, f)
+}
+
+func serveBundleFile(c *web.Ctx, f *EditorFile) error {
+	var err error
 	h := c.W.Header()
 	tag := `"` + f.SHA256[:32] + `"`
 	h.Set("ETag", tag)
@@ -208,5 +260,69 @@ func EditorAsset(c *web.Ctx) error {
 	if c.R.Method != http.MethodHead {
 		_, err = c.W.Write(f.data)
 	}
+	return err
+}
+
+var co2 struct {
+	once sync.Once
+	data []byte
+	hash string
+}
+
+func co2File() ([]byte, string) {
+	co2.once.Do(func() {
+		co2.data, _ = fs.ReadFile(resources.Site, "co2.js")
+		sum := sha256.Sum256(co2.data)
+		co2.hash = hex.EncodeToString(sum[:])
+	})
+	return co2.data, co2.hash
+}
+
+// Co2Src is the address of the carbon badge's script, with its hash.
+func Co2Src() string {
+	_, hash := co2File()
+	return "/assets/site/co2.js?v=" + hash[:12]
+}
+
+// sitePicture is the name of a picture of the guides.
+var sitePicture = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,80}\.(webp|svg)$`)
+
+// SiteAsset serves the dashboard's own scripts (co2.js) and the pictures
+// of the guides (screenshots, the architecture diagram).
+func SiteAsset(c *web.Ctx) error {
+	if name := c.Param("file"); sitePicture.MatchString(name) {
+		data, err := fs.ReadFile(resources.Site, name)
+		if err != nil {
+			return web.ErrNotFound
+		}
+		sum := sha256.Sum256(data)
+		h := c.W.Header()
+		h.Set("Content-Type", map[string]string{".webp": "image/webp", ".svg": "image/svg+xml"}[name[strings.LastIndexByte(name, '.'):]])
+		h.Set("ETag", `"`+hex.EncodeToString(sum[:16])+`"`)
+		h.Set("Cache-Control", "public, max-age=3600")
+		h.Set("X-Content-Type-Options", "nosniff")
+		// An SVG is a document: it runs nothing and loads nothing here.
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+		if c.R.Header.Get("If-None-Match") == h.Get("ETag") {
+			c.W.WriteHeader(http.StatusNotModified)
+			return nil
+		}
+		_, err = c.W.Write(data)
+		return err
+	}
+	if c.Param("file") != "co2.js" {
+		return web.ErrNotFound
+	}
+	data, hash := co2File()
+	h := c.W.Header()
+	h.Set("Content-Type", "text/javascript; charset=utf-8")
+	h.Set("ETag", `"`+hash[:32]+`"`)
+	if c.Query("v") == hash[:12] {
+		h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		h.Set("Cache-Control", "public, max-age=300")
+	}
+	c.W.WriteHeader(http.StatusOK)
+	_, err := c.W.Write(data)
 	return err
 }

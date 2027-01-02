@@ -354,7 +354,14 @@ func TestFileBrowser(t *testing.T) {
 	// A folder; its page has breadcrumbs and its own forms.
 	c.Post(base+"/folders", map[string][]string{"name": {"Images"}}).AssertRedirect()
 	img := fs.byName("Images")["id"].(string)
-	c.Get(base+"?folder="+img).AssertOK().AssertSee("This folder is empty.", "This folder", `action="`+base+`/folders/`+img+`/delete"`, "All files")
+	c.Get(base+"?folder="+img).AssertOK().AssertSee("This folder is empty.", `id="ctx-current" data-id="`+img+`" data-name="Images"`, `data-action="`+base+`/folders/"`, `data-suffix="/delete"`,
+		`id="ctx-menu"`, `id="upload-dialog"`, `id="folder-dialog"`, `class="tiles"`, "Properties", "Sharing")
+	// The explorer is the first view; the table is remembered once chosen.
+	c.Get(base+"?view=table").AssertOK().AssertSee(`class="files tree-files"`, `data-ctx="folder" data-id="`+img+`"`)
+	c.Get(base).AssertOK().AssertSee(`class="files tree-files"`)
+	c.Get(base + "?view=grid").AssertOK().AssertDontSee(`class="files tree-files"`)
+	// A change made from the menu comes back to the folder that was open.
+	c.Post(base+"/folders/"+img, map[string][]string{"name": {"Images"}, "to": {"list"}, "open": {""}}).AssertRedirect(base + "?done=saved")
 	c.Post(base+"/folders", map[string][]string{"name": {"images"}}).AssertUnprocessable().AssertSee("Something of that name is already there.")
 
 	// Uploads through the dashboard go to luna-files as multipart, a free
@@ -419,6 +426,35 @@ func TestFilesAPIForwarding(t *testing.T) {
 	}
 	c.GetJSON(api+"/files?images=1&all=1").AssertOK().AssertJSONCount("data", 1)
 	c.PostJSON(api+"/uploads", map[string]any{"name": "big.mov", "size": 5000}).AssertCreated().AssertJSONPath("upload.method", "PUT")
+	// An upload that names no folder at all (the page editor's asset
+	// manager) goes to the project's Assets folder, made on the first one;
+	// the dashboard's own uploader says "folder_id" (null at the top) and
+	// is left alone.
+	assets := fs.byName("Assets")
+	if assets == nil || !strings.Contains(fs.last().Body, `"folder_id":"`+assets["id"].(string)+`"`) || !strings.Contains(fs.last().Body, `"name":"big.mov"`) {
+		t.Fatalf("the editor's upload: folder %v, body %s", assets, fs.last().Body)
+	}
+	c.PostJSON(api+"/uploads", map[string]any{"name": "two.mov", "size": 5000}).AssertCreated()
+	n := 0
+	for _, f := range fs.folders {
+		if f["name"] == "Assets" {
+			n++
+		}
+	}
+	if n != 1 || !strings.Contains(fs.last().Body, `"folder_id":"`+assets["id"].(string)+`"`) {
+		t.Fatalf("the second upload: %d Assets folders, body %s", n, fs.last().Body)
+	}
+	c.PostJSON(api+"/uploads", map[string]any{"name": "top.mov", "size": 5000, "folder_id": nil}).AssertCreated()
+	if !strings.Contains(fs.last().Body, `"folder_id":null`) {
+		t.Fatalf("an upload to the top was moved: %s", fs.last().Body)
+	}
+	// The browser as the picker of an image, in a popup of a form.
+	pick := c.Get("/apps/"+id+"/files?pick=image&frame=1").AssertOK().AssertSee(`class="framed"`, `id="pick-note"`, `data-pick-name="a.png"`, `class="tiles"`).
+		AssertDontSee("New folder", `id="sidebar"`)
+	if pick.Header().Get("X-Frame-Options") != "SAMEORIGIN" {
+		t.Fatalf("the picker's X-Frame-Options: %q", pick.Header().Get("X-Frame-Options"))
+	}
+	c.Get("/apps/"+id+"/files").AssertOK().AssertSee("New folder", `href="/files"`).AssertDontSee(`id="pick-note"`, `data-pick-name="`)
 	c.PostJSON(api+"/files/"+fs.byName("a.png")["id"].(string)+"/complete", map[string]any{}).AssertOK()
 
 	// Only the browser's paths; nothing without the CSRF header.

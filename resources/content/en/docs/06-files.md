@@ -9,6 +9,20 @@ Every project has a drive: folders and files, 1 GiB by default. **Files** in the
 - **Public** files are served from the CDN at a URL that never changes: use them for images on your site.
 - **Private** files are read through a **signed link** that expires after 15 minutes.
 
+## In the dashboard
+
+**Files** shows a project's drive as an explorer (tiles) or as a table with the folders' tree; the choice is remembered. Every file and folder wears a mark — **Public**, **Private**, or **Mixed** for a folder that holds both.
+
+![Files of a project as tiles: each folder says what it holds](/assets/site/shot-files.en.webp)
+
+- A **folder** can say what new files in it are: public or private. "Also make every file in this folder the same" changes what is already there.
+- **Add** uploads files or makes a folder; the menu of a file or folder renames, moves, changes access and deletes. A file's page keeps its versions.
+- Files lie in folders **by where they came from**: *Assets* — pictures of the site (the page editor, Luna Studio; public), *Form uploads* — what visitors attached, *Mail* — saved attachments, and the folders you make.
+
+![The same drive as a table: the tree on the left, kinds and access in columns](/assets/site/shot-files-folder.en.webp)
+
+Over the API the field `origin=assets` puts an upload without a `folder_id` into *Assets*.
+
 ## Upload
 
 Small files (up to 10 MiB) in one request, with a server key holding `files:write`:
