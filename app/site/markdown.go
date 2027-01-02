@@ -79,8 +79,9 @@ func Markdown(src string) template.HTML {
 			// A picture comes twice, for the light and the dark theme
 			// (shot.en.webp and shot.en.dark.webp); the styles show the one
 			// of the page's theme, and the browser loads only that one. Each
-			// opens at its full size in a new tab (a diagram's text is small
-			// in the column).
+			// sits in a frame of the column's width and the picture's own
+			// proportions, where the wheel zooms it and a drag moves it
+			// (resources/site/zoom.js; without the script it is a plain picture).
 			alt := html.EscapeString(m[1])
 			b.WriteString(`<figure class="shot">`)
 			for _, theme := range []string{"light", "dark"} {
@@ -89,8 +90,7 @@ func Markdown(src string) template.HTML {
 					dot := strings.LastIndex(src, ".")
 					src = src[:dot] + ".dark" + src[dot:]
 				}
-				src = html.EscapeString(src)
-				b.WriteString(`<a class="` + theme + `" href="` + src + `" target="_blank" rel="noopener"><img src="` + src + `" alt="` + alt + `" loading="lazy" decoding="async"></a>`)
+				b.WriteString(`<div class="zoom ` + theme + `" tabindex="0"><img src="` + html.EscapeString(src) + `" alt="` + alt + `" loading="lazy" decoding="async"></div>`)
 			}
 			b.WriteString(`<figcaption>` + inline(m[1]) + "</figcaption></figure>\n")
 			i++

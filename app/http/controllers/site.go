@@ -144,7 +144,7 @@ func (h Site) Doc(c *web.Ctx) error {
 		}
 	}
 	return c.HTML(http.StatusOK, "pages/site/doc", h.sitePage(c, "/docs/"+slug, d.Description, map[string]any{
-		"Doc": d, "Body": template.HTML(localLinks(l, string(site.Markdown(d.Source)))), "Toc": toc, "Docs": all, "Prev": prev, "Next": next,
+		"Doc": d, "Body": template.HTML(localLinks(l, string(site.Markdown(d.Source)))), "Toc": toc, "Docs": all, "Prev": prev, "Next": next, "Zoom": SiteScriptSrc("zoom.js"),
 	}))
 }
 

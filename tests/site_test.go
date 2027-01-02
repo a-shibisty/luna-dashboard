@@ -37,8 +37,9 @@ func TestPublicSite(t *testing.T) {
 	c.Get("/docs/nope").AssertNotFound()
 	// The newer guides, with their pictures: a screenshot and the diagram of the layers are the dashboard's own files.
 	c.Get("/docs").AssertOK().AssertSee("Scripting", "Messages", "Vault", "Sharing and teams", "How Luna is built")
-	c.Get("/docs/architecture").AssertOK().AssertSee(`<figure class="shot"><a class="light" href="/assets/site/architecture.en.svg" target="_blank" rel="noopener"><img src="/assets/site/architecture.en.svg" alt="The layers of Luna`,
-		`<a class="dark" href="/assets/site/architecture.en.dark.svg" target="_blank" rel="noopener"><img src="/assets/site/architecture.en.dark.svg"`, `[data-theme="dark"] .prose figure.shot a.light { display: none; }`, `loading="lazy"`, "<figcaption>")
+	c.Get("/docs/architecture").AssertOK().AssertSee(`<figure class="shot"><div class="zoom light" tabindex="0"><img src="/assets/site/architecture.en.svg" alt="The layers of Luna`,
+		`<div class="zoom dark" tabindex="0"><img src="/assets/site/architecture.en.dark.svg"`, `[data-theme="dark"] .prose figure.shot .zoom.light { display: none; }`,
+		`<script src="/assets/site/zoom.js?v=`, `loading="lazy"`, "<figcaption>")
 	apptest.New(t, app).Get("/ru/docs/scripting").AssertOK().AssertSee("Скриптинг", `src="/assets/site/shot-script.ru.webp"`)
 	apptest.New(t, app).Get("/ua/docs/vault").AssertOK().AssertSee("Сховище", `src="/assets/site/shot-vault.uk.webp"`)
 	// The links to the next and the previous guide have a class of their own: "pager" is the lists' (round arrow buttons).
@@ -46,6 +47,10 @@ func TestPublicSite(t *testing.T) {
 	c.Get("/assets/site/architecture.en.svg").AssertOK().AssertHeader("Content-Type", "image/svg+xml").AssertHeader("X-Content-Type-Options", "nosniff").AssertSee("<svg", "luna-vault")
 	c.Get("/assets/site/shot-files.en.webp").AssertOK().AssertHeader("Content-Type", "image/webp")
 	c.Get("/assets/site/shot-files.en.dark.webp").AssertOK().AssertHeader("Content-Type", "image/webp")
+	// The pictures zoom in their frame (the wheel, a drag): our own script, nothing opens in another tab.
+	c.Get("/docs/architecture").AssertDontSee(`target="_blank" rel="noopener"><img`)
+	c.Get("/assets/site/zoom.js").AssertOK().AssertHeader("Content-Type", "text/javascript; charset=utf-8").AssertSee("addEventListener('wheel'", "setPointerCapture")
+	c.Get("/assets/site/other.js").AssertNotFound()
 	c.Get("/assets/site/nope.webp").AssertNotFound()
 	c.Get("/assets/site/..%2Fresources.go").AssertNotFound()
 	// Every picture a guide names is there, in every language.

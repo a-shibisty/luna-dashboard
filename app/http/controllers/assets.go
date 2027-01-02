@@ -263,31 +263,41 @@ func serveBundleFile(c *web.Ctx, f *EditorFile) error {
 	return err
 }
 
-var co2 struct {
+// The dashboard's own scripts (resources/site): co2.js is the carbon
+// badge, zoom.js the zoom of the guides' pictures. Each is read once and
+// named with its hash, so a new version is a new address.
+var siteScripts = map[string]*struct {
 	once sync.Once
 	data []byte
 	hash string
+}{"co2.js": {}, "zoom.js": {}}
+
+func siteScript(name string) ([]byte, string, bool) {
+	s, ok := siteScripts[name]
+	if !ok {
+		return nil, "", false
+	}
+	s.once.Do(func() {
+		s.data, _ = fs.ReadFile(resources.Site, name)
+		sum := sha256.Sum256(s.data)
+		s.hash = hex.EncodeToString(sum[:])
+	})
+	return s.data, s.hash, true
 }
 
-func co2File() ([]byte, string) {
-	co2.once.Do(func() {
-		co2.data, _ = fs.ReadFile(resources.Site, "co2.js")
-		sum := sha256.Sum256(co2.data)
-		co2.hash = hex.EncodeToString(sum[:])
-	})
-	return co2.data, co2.hash
+// SiteScriptSrc is the address of one of those scripts, with its hash.
+func SiteScriptSrc(name string) string {
+	_, hash, _ := siteScript(name)
+	return "/assets/site/" + name + "?v=" + hash[:12]
 }
 
 // Co2Src is the address of the carbon badge's script, with its hash.
-func Co2Src() string {
-	_, hash := co2File()
-	return "/assets/site/co2.js?v=" + hash[:12]
-}
+func Co2Src() string { return SiteScriptSrc("co2.js") }
 
 // sitePicture is the name of a picture of the guides.
 var sitePicture = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,80}\.(webp|svg)$`)
 
-// SiteAsset serves the dashboard's own scripts (co2.js) and the pictures
+// SiteAsset serves the dashboard's own scripts (co2.js, zoom.js) and the pictures
 // of the guides (screenshots, the architecture diagram).
 func SiteAsset(c *web.Ctx) error {
 	if name := c.Param("file"); sitePicture.MatchString(name) {
@@ -310,10 +320,10 @@ func SiteAsset(c *web.Ctx) error {
 		_, err = c.W.Write(data)
 		return err
 	}
-	if c.Param("file") != "co2.js" {
+	data, hash, ok := siteScript(c.Param("file"))
+	if !ok {
 		return web.ErrNotFound
 	}
-	data, hash := co2File()
 	h := c.W.Header()
 	h.Set("Content-Type", "text/javascript; charset=utf-8")
 	h.Set("ETag", `"`+hash[:32]+`"`)

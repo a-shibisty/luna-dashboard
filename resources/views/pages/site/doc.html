@@ -20,4 +20,5 @@
     <a class="md" href="{{lp .Lang "/docs/"}}{{.Doc.Slug}}.md">{{icon "description"}}Markdown</a>
   </aside>
 </div>
+{{with .Zoom}}<script src="{{.}}" defer></script>{{end}}
 {{end}}
