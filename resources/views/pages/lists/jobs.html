@@ -1,0 +1,41 @@
+{{define "title"}}{{.L.T "My queue"}} · {{.App}}{{end}}
+{{define "content"}}
+<p><a href="/scripts">← {{.L.T "Scripting"}}</a></p>
+<div class="page-head">
+  <div><h1>{{.L.T "My queue"}}</h1><div class="sub">{{.L.T "The runs of your scripts wait here for their turn. They run one after another in the order shown; an urgent one goes before your other runs, never before someone else's."}}</div></div>
+  {{if not .Problem}}<div class="tools"><span class="chip">{{.L.T "Waiting: %d" .Group.Pending}}</span> <span class="chip {{if .Group.Running}}warn{{end}}">{{.L.T "Running: %d" .Group.Running}}</span>{{if gt .Group.Limit 1}} <span class="chip" title="{{.L.T "How many of your runs may go at the same time"}}">{{.L.T "At once: %d" .Group.Limit}}</span>{{end}}</div>{{end}}
+</div>
+{{with .Problem}}<p class="error">{{$.L.T .}}</p>{{else}}
+{{if eq .Did "canceled"}}<p class="alert info" role="status">{{.L.T "Canceled."}}</p>{{end}}
+{{if eq .Did "retried"}}<p class="alert info" role="status">{{.L.T "Put back in the queue."}}</p>{{end}}
+{{if eq .Did "late"}}<p class="alert" role="alert">{{.L.T "Too late: it has already started or ended."}}</p>{{end}}
+<div class="data">
+  <div class="filters">
+    {{icon "filter_list"}}
+    <a class="chip {{if eq .State ""}}ok{{end}}" href="/scripts/queue">{{.L.T "Queue"}}</a>
+    <a class="chip {{if eq .State "failed"}}ok{{end}}" href="/scripts/queue?state=failed">{{.L.T "Failed"}}</a>
+    <a class="chip {{if eq .State "succeeded"}}ok{{end}}" href="/scripts/queue?state=succeeded">{{.L.T "Succeeded"}}</a>
+    <a class="chip {{if eq .State "canceled"}}ok{{end}}" href="/scripts/queue?state=canceled">{{.L.T "Canceled"}}</a>
+    <form class="filters inline-search" onsubmit="return false"><label class="f search"><span>{{.L.T "Quick search"}}</span><input type="search" data-live placeholder="{{.L.T "Type to filter"}}…" autocomplete="off"></label></form>
+  </div>
+  <div class="table-wrap"><table data-search>
+    <thead><tr><th>{{if eq .State ""}}{{.L.T "Turn"}}{{else}}{{.L.T "Ended"}}{{end}}</th><th>{{.L.T "Script"}}</th><th>{{.L.T "What"}}</th><th>{{.L.T "Status"}}</th><th>{{.L.T "Added"}}</th><th>{{.L.T "Error"}}</th><th></th></tr></thead>
+    <tbody>
+    {{range .Rows}}
+    <tr>
+      <td class="muted">{{if eq .State "running"}}{{icon "play_arrow"}}{{else if .Pos}}{{.Pos}}{{else if .Later}}<span title="{{$.L.T "Waits for its time, not for its turn"}}">{{icon "schedule"}}</span>{{else if .FinishedAt}}{{.FinishedAt.Local.Format "2006-01-02 15:04:05"}}{{else}}—{{end}}</td>
+      <td class="name">{{if .Link}}<a href="{{.Link}}">{{if .Script}}{{.Script}}{{else}}{{$.L.T "A deleted script"}}{{end}}</a>{{with .Project}} {{template "project-chip" .}}{{end}}{{else}}<span class="muted">{{.Kind}}</span>{{end}}</td>
+      <td>{{if eq .What "run"}}{{$.L.T "A run"}}{{else if eq .What "schedule"}}{{$.L.T "By a schedule"}}{{else if eq .What "resume"}}{{$.L.T "Goes on after a wait"}}{{else}}—{{end}}{{if eq .Mode "stack"}} <span class="chip" title="{{$.L.T "Ran before the other jobs of its owner"}}">{{$.L.T "urgent"}}</span>{{end}}</td>
+      <td>{{if eq .State "pending"}}{{if .Later}}<span class="chip">{{$.L.T "until %s" (.RunAt.Local.Format "2006-01-02 15:04")}}</span>{{else}}<span class="chip warn">{{$.L.T "Queued"}}</span>{{end}}{{else if eq .State "running"}}<span class="chip warn">{{$.L.T "Running"}}</span>{{else if eq .State "succeeded"}}<span class="chip ok">{{$.L.T "Succeeded"}}</span>{{else if eq .State "failed"}}<span class="chip bad">{{$.L.T "Failed"}}</span>{{else}}<span class="chip">{{$.L.T "Canceled"}}</span>{{end}}{{if gt .Attempts 1}} <span class="muted">{{$.L.T "attempt %d" .Attempts}}</span>{{end}}</td>
+      <td class="muted">{{.CreatedAt.Local.Format "2006-01-02 15:04:05"}}</td>
+      <td class="muted">{{.Error}}</td>
+      <td>{{if eq .State "pending"}}<form method="post" action="/scripts/queue/{{.ID}}/cancel">{{$.CSRFField}}<button class="text danger">{{$.L.T "Cancel"}}</button></form>{{else if eq .State "failed"}}<form method="post" action="/scripts/queue/{{.ID}}/retry">{{$.CSRFField}}<input type="hidden" name="state" value="failed"><button class="text">{{$.L.T "Run again"}}</button></form>{{end}}</td>
+    </tr>
+    {{end}}
+    <tr class="none" {{if .Rows}}hidden{{end}}><td colspan="7">{{if eq .State ""}}{{.L.T "The queue is empty: nothing waits and nothing runs."}}{{else}}{{.L.T "Nothing here."}}{{end}}</td></tr>
+    </tbody>
+  </table></div>
+  {{if or .Older (not .Newest)}}<div class="pager">{{if not .Newest}}<a href="/scripts/queue?state={{.State}}">{{.L.T "Newest"}}</a>{{end}} {{with .Older}}<a href="{{.}}" rel="next">{{$.L.T "Older"}}</a>{{end}}</div>{{end}}
+</div>
+{{end}}
+{{end}}

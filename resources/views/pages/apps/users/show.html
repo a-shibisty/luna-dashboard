@@ -13,15 +13,15 @@
   <tr>
     <td><code>{{$key}}</code></td>
     <td>
-      <form class="inline-value" method="post" action="{{$.URL}}/data">
+{{if $.Grants.Can $.Application.PublicID "users" "edit"}}      <form class="inline-value" method="post" action="{{$.URL}}/data">
         {{$.CSRFField}}
         <input type="hidden" name="key" value="{{$key}}">
         <textarea name="value" maxlength="16384" aria-label="{{$.L.T "Value of %s" $key}}">{{$value}}</textarea>
         <button>{{$.L.T "Save"}}</button>
-      </form>
+      </form>{{end}}
     </td>
     <td>
-      <form method="post" action="{{$.URL}}/data/{{$key}}/delete">{{$.CSRFField}}<button class="danger">{{$.L.T "Delete"}}</button></form>
+{{if $.Grants.Can $.Application.PublicID "users" "manage"}}      <form method="post" action="{{$.URL}}/data/{{$key}}/delete">{{$.CSRFField}}<button class="danger">{{$.L.T "Delete"}}</button></form>{{end}}
     </td>
   </tr>
   {{end}}
@@ -30,7 +30,7 @@
 <p class="muted">{{.L.T "No data yet."}}</p>
 {{end}}
 
-<form class="card" method="post" action="{{.URL}}/data">
+{{if $.Grants.Can $.Application.PublicID "users" "edit"}}<form class="card" method="post" action="{{.URL}}/data">
   {{.CSRFField}}
   <label><span>{{.L.T "Key"}} <span class="muted">{{.L.T "letters, digits, _ . : - (e.g. profile.city)"}}</span></span>
     <input name="key" value="{{.DataForm.Key}}" maxlength="64" required pattern="[A-Za-z0-9][A-Za-z0-9_.:\-]{0,63}">
@@ -41,7 +41,7 @@
     {{with .DataErrors}}{{template "error" index . "value"}}{{end}}
   </label>
   <button>{{.L.T "Set value"}}</button>
-</form>
+</form>{{end}}
 
 <h2>{{.L.T "Account"}}</h2>
 <form class="card" method="post" action="{{.URL}}">
@@ -59,13 +59,13 @@
     <input name="password" type="password" minlength="8" maxlength="200" autocomplete="new-password">
     {{with .Errors}}{{template "error" index . "password"}}{{end}}
   </label>
-  <button>{{.L.T "Save"}}</button>
+  {{if $.Grants.Can $.Application.PublicID "users" "edit"}}<button>{{.L.T "Save"}}</button>{{end}}
 </form>
 
 <h2 class="danger">{{.L.T "Delete"}}</h2>
-<form method="post" action="{{.URL}}/delete">
+{{if $.Grants.Can $.Application.PublicID "users" "manage"}}<form method="post" action="{{.URL}}/delete">
   {{.CSRFField}}
   <p class="muted">{{.L.T "Deletes the user and the data above, and signs them out everywhere."}}</p>
   <button class="danger">{{.L.T "Delete %s" .User.Email}}</button>
-</form>
+</form>{{end}}
 {{end}}

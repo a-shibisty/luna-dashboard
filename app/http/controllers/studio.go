@@ -249,7 +249,14 @@ func (h Studio) me(c *web.Ctx) (*models.User, error) {
 	return h.user(c, uid)
 }
 
-// Apps lists the developer's applications.
+// studioSections are the sections luna-studio works with: a project open
+// in none of them is not listed for it.
+var studioSections = []string{apps.SecTemplates, apps.SecPages, apps.SecFields, apps.SecFiles, apps.SecForms}
+
+// Apps lists the projects the studio can work with: the developer's own
+// and the ones shared with them, each with what they have there ("owner",
+// and the level per section: view, edit, publish, manage), so that the
+// studio can say what will be refused. The rule is Needs (access.go).
 func (h Studio) Apps(c *web.Ctx) error {
 	svc, err := fullstack.Make[*apps.Service](h.App)
 	if err != nil {
@@ -259,13 +266,28 @@ func (h Studio) Apps(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
-	list, err := svc.AppsOf(c.Context(), uid)
+	list, err := svc.AppsFor(c.Context(), uid, "", apps.None)
 	if err != nil {
 		return err
 	}
-	items := make([]map[string]any, len(list))
-	for i, a := range list {
-		items[i] = map[string]any{"id": a.PublicID, "name": a.Name}
+	items := make([]map[string]any, 0, len(list))
+	for _, a := range list {
+		access, open := map[string]string{}, false
+		for _, s := range studioSections {
+			l := a.Access.Level(s)
+			access[s] = l.String()
+			open = open || l >= apps.View
+		}
+		if !open {
+			continue
+		}
+		item := map[string]any{"id": a.PublicID, "name": a.Name, "owner": a.Access.Owner, "access": access}
+		// Pages open for some pages only: their data is not reached from
+		// the studio (content/… is refused whole), the list says which.
+		if ids, ok := a.Access.Only(apps.SecPages); ok {
+			item["only"] = map[string][]string{apps.SecPages: ids}
+		}
+		items = append(items, item)
 	}
 	c.W.Header().Set("Cache-Control", "no-store")
 	return c.JSON(http.StatusOK, map[string]any{"items": items})

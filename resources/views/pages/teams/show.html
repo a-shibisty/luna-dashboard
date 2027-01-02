@@ -1,0 +1,131 @@
+{{define "title"}}{{.Team.Name}} · {{.L.T "Teams"}} · {{.App}}{{end}}
+{{define "content"}}
+<p><a href="/teams">← {{.L.T "Teams"}}</a></p>
+<div class="page-head">
+  <div><h1>{{.Team.Name}} <span class="muted">· {{.L.T "team"}}</span></h1>
+    <div class="sub">{{.L.T "Your role:"}} {{.L.T (index .RoleTitles .Role)}}. {{.L.T "Owners and admins of the team have in its projects what a project's owner has; a member has the role set next to them, in every project of the team."}}</div></div>
+  <div class="tools"><form class="inline" method="post" action="/teams/{{.Team.PublicID}}/leave" data-confirm="{{.L.T "Leave the team “%s”? You lose what it gives you in its projects." .Team.Name}}">{{.CSRFField}}<button class="outlined">{{icon "logout"}}{{.L.T "Leave the team"}}</button></form></div>
+</div>
+{{with .Card}}{{template "invite-card" (dict "c" . "L" $.L)}}{{end}}
+{{if eq .Did "invitation-revoked"}}<p class="alert info" role="status">{{.L.T "The invitation is taken back: its link no longer works."}}</p>{{end}}
+{{if eq .Did "saved"}}<p class="alert info" role="status">{{.L.T "Saved."}}</p>{{end}}
+{{if eq .Did "removed"}}<p class="alert info" role="status">{{.L.T "Removed."}}</p>{{end}}
+{{if eq .Did "project-added"}}<p class="alert info" role="status">{{.L.T "The project is in the team now."}}</p>{{end}}
+{{if eq .Did "project-removed"}}<p class="alert info" role="status">{{.L.T "The project is taken out of the team."}}</p>{{end}}
+{{range $f, $m := .Errors}}<p class="alert" role="alert">{{range $m}}{{$.L.T .}} {{end}}</p>{{end}}
+
+<h2>{{.L.T "People"}}</h2>
+<div class="data">
+  <div class="table-wrap"><table class="members">
+    <thead><tr><th>{{.L.T "Who"}}</th><th>{{.L.T "Role in the team"}}</th><th>{{.L.T "In the team's projects"}}</th><th class="actions"></th></tr></thead>
+    <tbody>
+    {{range .Rows}}
+    <tr>
+      <td class="name">{{if .Name}}{{.Name}} <span class="muted">{{.Email}}</span>{{else}}{{.Email}}{{end}}{{if .Mine}} <span class="chip">{{$.L.T "you"}}</span>{{end}}</td>
+      <td>{{if ne .Role "member"}}<span class="chip ok">{{$.L.T (index $.RoleTitles .Role)}}</span>{{else}}{{$.L.T (index $.RoleTitles .Role)}}{{end}}</td>
+      <td>{{if eq .Role "member"}}{{$.L.T (roleTitle .ProjectRole)}}{{else}}<span class="muted">{{$.L.T "everything, as an owner"}}</span>{{end}}</td>
+      <td class="actions"><span class="row-actions">{{if .CanEdit}}
+        <button type="button" class="icon-btn small" data-team-member="{{.Email}}" data-role="{{.Role}}" data-project-role="{{.ProjectRole}}" title="{{$.L.T "Change"}}" aria-label="{{$.L.T "Change"}}: {{.Email}}">{{icon "edit"}}</button>
+        <form class="inline" method="post" action="/teams/{{$.Team.PublicID}}/members/{{.ID}}/delete" data-confirm="{{$.L.T "Take %s out of the team?" .Email}}">{{$.CSRFField}}<button class="icon-btn small" title="{{$.L.T "Remove"}}" aria-label="{{$.L.T "Remove"}}: {{.Email}}">{{icon "delete"}}</button></form>
+      {{end}}</span></td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+</div>
+
+{{with .Invited}}
+<h3>{{$.L.T "Invited, not joined yet"}}</h3>
+<div class="data">
+  <div class="table-wrap"><table class="members invited">
+    <thead><tr><th>{{$.L.T "Email"}}</th><th>{{$.L.T "Role in the team"}}</th><th>{{$.L.T "In the team's projects"}}</th><th>{{$.L.T "The link works until"}}</th><th class="actions"></th></tr></thead>
+    <tbody>
+    {{range .}}
+    <tr>
+      <td class="name">{{.Email}}</td>
+      <td>{{$.L.T (index $.RoleTitles .Role)}}</td>
+      <td>{{if eq .Role "member"}}{{$.L.T (roleTitle .ProjectRole)}}{{else}}<span class="muted">{{$.L.T "everything, as an owner"}}</span>{{end}}</td>
+      <td>{{if .Expired}}<span class="chip warn">{{$.L.T "expired"}}</span>{{else}}<span class="muted">{{.ExpiresAt.Local.Format "2006-01-02 15:04"}}</span>{{end}}</td>
+      <td class="actions"><span class="row-actions">{{if .CanEdit}}
+        <form class="inline" method="post" action="/teams/{{$.Team.PublicID}}/invitations/{{.ID}}/resend" data-confirm="{{$.L.T "Make a new link with a QR code for %s? The link sent before stops working." .Email}}">{{$.CSRFField}}<input type="hidden" name="quiet" value="1"><button class="icon-btn small" title="{{$.L.T "A new link with a QR code, to pass on yourself (no letter)"}}" aria-label="{{$.L.T "A new link with a QR code, to pass on yourself (no letter)"}}: {{.Email}}">{{icon "qr_code"}}</button></form>
+        <form class="inline" method="post" action="/teams/{{$.Team.PublicID}}/invitations/{{.ID}}/resend">{{$.CSRFField}}<button class="icon-btn small" title="{{$.L.T "Send the letter again, with a new link for a week"}}" aria-label="{{$.L.T "Send the letter again, with a new link for a week"}}: {{.Email}}">{{icon "mail"}}</button></form>
+        <form class="inline" method="post" action="/teams/{{$.Team.PublicID}}/invitations/{{.ID}}/delete" data-confirm="{{$.L.T "Take the invitation of %s back?" .Email}}">{{$.CSRFField}}<button class="icon-btn small" title="{{$.L.T "Take the invitation back"}}" aria-label="{{$.L.T "Take the invitation back"}}: {{.Email}}">{{icon "delete"}}</button></form>
+      {{end}}</span></td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+</div>
+{{end}}
+
+{{if .Runs}}
+<form method="post" action="/teams/{{.Team.PublicID}}/members" class="card share" id="team-member-form">
+  {{.CSRFField}}
+  <h3>{{.L.T "Add a person, or change one"}}</h3>
+  <div class="cf-top">
+    <label><span>{{.L.T "Email"}} <span class="muted">{{.L.T "a member of the team is changed; someone without an account gets an invitation by letter"}}</span></span>
+      <input name="email" type="email" value="{{index .Form "email"}}" maxlength="254" required autocomplete="off"></label>
+    <label>{{.L.T "Role in the team"}}
+      <select name="role" id="team-role">{{range .TeamRoles}}{{if or $.Owns (eq . "member")}}<option value="{{.}}" {{if or (eq . (index $.Form "role")) (and (not (index $.Form "role")) (eq . "member"))}}selected{{end}}>{{$.L.T (index $.RoleTitles .)}}</option>{{end}}{{end}}</select></label>
+    <label id="team-project-role"><span>{{.L.T "In the team's projects"}} <span class="muted">{{.L.T "for a member"}}</span></span>
+      <select name="project_role">{{range .ProjectRoles}}<option value="{{.Key}}" {{if or (eq .Key (index $.Form "project_role")) (and (not (index $.Form "project_role")) (eq .Key "editor"))}}selected{{end}}>{{$.L.T .Title}}</option>{{end}}</select></label>
+  </div>
+  <div class="tools"><button>{{.L.T "Save"}}</button></div>
+</form>
+<script>
+(function () {
+  var f = document.getElementById('team-member-form'), role = document.getElementById('team-role'), pr = document.getElementById('team-project-role');
+  var sync = function () { pr.hidden = role.value !== 'member'; };
+  role.addEventListener('change', sync); sync();
+  document.querySelectorAll('[data-team-member]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      f.elements.email.value = b.getAttribute('data-team-member');
+      if ([].some.call(role.options, function (o) { return o.value === b.getAttribute('data-role'); })) role.value = b.getAttribute('data-role');
+      f.elements.project_role.value = b.getAttribute('data-project-role'); sync();
+      f.scrollIntoView({ block: 'center' }); f.elements.role.focus();
+    });
+  });
+})();
+</script>
+{{end}}
+
+<h2>{{.L.T "Projects"}}</h2>
+<div class="data">
+  <div class="table-wrap"><table>
+    <thead><tr><th>{{.L.T "Name"}}</th><th>{{.L.T "Owner"}}</th><th class="actions"></th></tr></thead>
+    <tbody>
+    {{range .TeamProjects}}
+    <tr>
+      <td class="name"><span class="dot small">{{initial .Name}}</span> <a href="/project?id={{.PublicID}}&amp;back=/pages">{{.Name}}</a></td>
+      <td>{{with .Owner}}{{.}}{{else}}—{{end}}{{if .Mine}} <span class="chip">{{$.L.T "you"}}</span>{{end}}</td>
+      <td class="actions"><span class="row-actions">{{if or .Mine $.Owns}}<form class="inline" method="post" action="/teams/{{$.Team.PublicID}}/projects/{{.PublicID}}/delete" data-confirm="{{$.L.T "Take the project “%s” out of the team? The team's people lose what the team gave them in it." .Name}}">{{$.CSRFField}}<button class="icon-btn small" title="{{$.L.T "Take out of the team"}}" aria-label="{{$.L.T "Take out of the team"}}: {{.Name}}">{{icon "close"}}</button></form>{{end}}</span></td>
+    </tr>
+    {{end}}
+    <tr class="none" {{if .TeamProjects}}hidden{{end}}><td colspan="3">{{.L.T "No projects in the team yet."}}</td></tr>
+    </tbody>
+  </table></div>
+</div>
+{{if .Runs}}
+{{if .Addable}}
+<form method="post" action="/teams/{{.Team.PublicID}}/projects" class="card share" data-confirm="{{.L.T "Put the project into the team? Its owners and admins will have in it everything you have, the API keys and the vault too."}}">
+  {{.CSRFField}}
+  <h3>{{.L.T "Put a project of yours into the team"}}</h3>
+  <p class="muted small">{{.L.T "The project stays yours. The team's owners and admins get in it what you have — the API keys and the vault too; its members get their role. You can take it out again."}}</p>
+  <div class="cf-top"><label>{{.L.T "Project"}}<select name="project" required>{{range .Addable}}<option value="{{.PublicID}}">{{.Name}}</option>{{end}}</select></label></div>
+  <div class="tools"><button>{{.L.T "Put into the team"}}</button></div>
+</form>
+{{else}}<p class="muted small">{{.L.T "All your own projects are in a team already, or you have none: a project is put into a team by its owner."}}</p>{{end}}
+{{end}}
+
+{{if .Runs}}
+<h2>{{.L.T "The team"}}</h2>
+<form method="post" action="/teams/{{.Team.PublicID}}" class="card share">
+  {{.CSRFField}}
+  <div class="cf-top"><label>{{.L.T "Name"}}<input name="name" value="{{.Team.Name}}" maxlength="100" required></label></div>
+  <div class="tools"><button>{{.L.T "Save"}}</button></div>
+</form>
+{{end}}
+{{if .Owns}}
+<form method="post" action="/teams/{{.Team.PublicID}}/delete" data-confirm="{{.L.T "Delete the team “%s”? Its projects stay their owners'; its people lose what the team gave them." .Team.Name}}">{{.CSRFField}}<button class="danger">{{icon "delete"}}{{.L.T "Delete the team"}}</button></form>
+{{end}}
+{{end}}

@@ -1,0 +1,25 @@
+{{define "title"}}{{.L.T "Messages"}} · {{.App}}{{end}}
+{{define "content"}}
+<div class="page-head">
+  <div><h1>{{.L.T "Messages"}}</h1><div class="sub">{{.L.T "The mail of your projects. Every project has an address of its own: what comes to it, and what the project's scripts and you send from it, is here."}}</div></div>
+</div>
+{{if .Admin}}<p><a href="/messages/dns">{{.L.T "DNS of the mail domain"}}</a> <span class="muted">— {{.L.T "for the administrators of this Luna"}}</span></p>{{end}}
+{{if not .Projects}}{{template "no-projects" .}}{{else}}
+{{with .Problem}}<p class="error">{{$.L.T .}}</p>{{else}}
+<div class="data">
+  <div class="table-wrap"><table>
+    <thead><tr><th>{{.L.T "Project"}}</th><th>{{.L.T "Address"}}</th><th>{{.L.T "Inbox"}}</th></tr></thead>
+    <tbody>
+    {{range .Rows}}
+    <tr>
+      <td class="name"><a href="/apps/{{.Project.PublicID}}/messages">{{.Project.Name}}</a></td>
+      <td>{{if .Problem}}<span class="chip bad">{{$.L.T "The mail server did not answer"}}</span>{{else}}<code>{{.Address}}</code> <button type="button" class="text" data-copy="{{.Address}}" data-copied="{{$.L.T "Copied"}}">{{icon "content_copy"}}{{$.L.T "Copy"}}</button>{{end}}</td>
+      <td>{{if .Unseen}}<a class="chip warn" href="/apps/{{.Project.PublicID}}/messages">{{$.L.T "Unread: %d" .Unseen}}</a> {{end}}<span class="muted">{{$.L.T "Letters: %d" .Total}}</span></td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+</div>
+{{end}}
+{{end}}
+{{end}}

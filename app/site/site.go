@@ -25,6 +25,42 @@ type Config struct {
 	Operator, Email string
 	// Updated is the date the terms and the policy carry.
 	Updated string
+	// A11y is the accessibility widget of the pages (the one every Luna
+	// site gets), and Co2 whether the carbon badge is shown at the bottom.
+	A11y A11y
+	Co2  bool
+}
+
+// A11y is the All in One Accessibility widget (Skynet Technologies): on
+// unless A11Y_WIDGET is off; the vendor's servers of a region, the colour
+// and the corner of its button, and a paid subscription's key.
+type A11y struct {
+	Enabled                        bool
+	Region, Color, Position, Token string
+}
+
+var (
+	a11yColor    = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+	a11yToken    = regexp.MustCompile(`^[A-Za-z0-9_-]{0,200}$`)
+	a11yPosition = map[string]bool{"top_left": true, "top_center": true, "top_right": true, "middle_left": true, "middle_right": true, "bottom_left": true, "bottom_center": true, "bottom_right": true}
+)
+
+// URL is the widget's script, in the vendor's format (the colour with its
+// # as it is), the same luna-pages puts on the sites.
+func (a A11y) URL() string {
+	host := "www"
+	if a.Region == "eu" {
+		host = "eu"
+	}
+	return "https://" + host + ".skynettechnologies.com/accessibility/js/all-in-one-accessibility-js-widget-minify.js?colorcode=" + a.Color + "&token=" + a.Token + "&position=" + a.Position
+}
+
+func off(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "0", "off", "false", "no":
+		return true
+	}
+	return false
 }
 
 var (
@@ -32,7 +68,8 @@ var (
 	containerID   = regexp.MustCompile(`^GTM-[A-Z0-9]{4,12}$`)
 )
 
-// FromEnv reads GOOGLE_ANALYTICS_ID, GOOGLE_TAG_MANAGER_ID, LEGAL_OPERATOR, LEGAL_EMAIL
+// FromEnv reads GOOGLE_ANALYTICS_ID, GOOGLE_TAG_MANAGER_ID, LEGAL_OPERATOR, LEGAL_EMAIL,
+// A11Y_WIDGET / A11Y_REGION / A11Y_COLOR / A11Y_POSITION / A11Y_TOKEN, CO2_BADGE
 // and LEGAL_UPDATED; appURL is APP_URL.
 func FromEnv(appURL string) Config {
 	c := Config{
@@ -42,6 +79,21 @@ func FromEnv(appURL string) Config {
 		Operator:     strings.TrimSpace(os.Getenv("LEGAL_OPERATOR")),
 		Email:        strings.TrimSpace(os.Getenv("LEGAL_EMAIL")),
 		Updated:      strings.TrimSpace(os.Getenv("LEGAL_UPDATED")),
+	}
+	c.Co2 = !off(os.Getenv("CO2_BADGE"))
+	c.A11y = A11y{Enabled: !off(os.Getenv("A11Y_WIDGET")), Region: strings.ToLower(strings.TrimSpace(os.Getenv("A11Y_REGION"))),
+		Color: strings.TrimSpace(os.Getenv("A11Y_COLOR")), Position: strings.TrimSpace(os.Getenv("A11Y_POSITION")), Token: strings.TrimSpace(os.Getenv("A11Y_TOKEN"))}
+	if c.A11y.Region != "eu" {
+		c.A11y.Region = "us"
+	}
+	if !a11yColor.MatchString(c.A11y.Color) {
+		c.A11y.Color = "#1976d2"
+	}
+	if !a11yPosition[c.A11y.Position] {
+		c.A11y.Position = "bottom_right"
+	}
+	if !a11yToken.MatchString(c.A11y.Token) {
+		c.A11y.Token = ""
 	}
 	if !measurementID.MatchString(c.AnalyticsID) {
 		c.AnalyticsID = ""

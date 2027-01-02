@@ -1,5 +1,5 @@
 {
-  "studio": "0.7.5",
+  "studio": "0.11.0",
   "load": {
     "scripts": [
       "grapes.min.js",
@@ -331,9 +331,9 @@
     {
       "file": "luna-editor.js",
       "package": "luna-studio",
-      "version": "0.7.5",
+      "version": "0.11.0",
       "source": "ours: luna-studio (src/editor), npm run build:editor",
-      "sha256": "81e870abe9e10f697cfbb508c89edc26c02fa4e51a6d5476b8398dc06610d22e"
+      "sha256": "1d7f8426c2a9a29ad350e616255ec0385e90c427b14fd586155694b14ff30e6e"
     },
     {
       "file": "luna-theme.css",

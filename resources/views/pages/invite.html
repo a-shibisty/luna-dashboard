@@ -1,0 +1,44 @@
+{{define "title"}}{{.L.T "An invitation to a project"}} · {{.App}}{{end}}
+{{define "content"}}
+{{if .Gone}}
+<h1>{{.L.T "This invitation no longer works"}}</h1>
+<p class="muted">{{.L.T "It was taken back, used already, or its week is over. Ask the person who invited you for a new one."}}</p>
+<p><a class="btn" href="/">{{.L.T "To Luna"}}</a></p>
+{{else if .TeamOffer}}
+<h1>{{.L.T "An invitation to the team “%s”" .TeamOffer.Team.Name}}</h1>
+<p>{{if .TeamOffer.Inviter}}{{.L.T "%s invites %s to this team in Luna." .TeamOffer.Inviter .Email}}{{else}}{{.L.T "%s is invited to this team in Luna." .Email}}{{end}}</p>
+<div class="card invite-offer">
+  <p><span class="muted">{{.L.T "Role in the team"}}:</span> <strong>{{.L.T (index .TeamRoleTitles .TeamOffer.Invitation.Role)}}</strong></p>
+  <p><span class="muted">{{.L.T "In the team's projects"}}:</span> {{if eq .TeamOffer.Invitation.Role "member"}}<strong>{{.L.T (roleTitle .TeamOffer.Invitation.ProjectRole)}}</strong>{{else}}{{.L.T "everything, as an owner"}}{{end}}</p>
+  <p class="muted small">{{.L.T "The link works until %s." (.TeamOffer.Invitation.ExpiresAt.Local.Format "2006-01-02 15:04")}}</p>
+</div>
+{{template "invite-join" .}}
+{{else}}
+<h1>{{.L.T "An invitation to the project “%s”" .Offer.Application.Name}}</h1>
+<p>{{if .Offer.Inviter}}{{.L.T "%s invites %s to work on this project in Luna." .Offer.Inviter .Offer.Invitation.Email}}{{else}}{{.L.T "%s is invited to work on this project in Luna." .Offer.Invitation.Email}}{{end}}</p>
+<div class="card invite-offer">
+  <p><span class="muted">{{.L.T "Role"}}:</span> <strong>{{.L.T (roleTitle .Role)}}</strong></p>
+  <ul class="invite-sections">
+    {{range .Offered}}<li><span class="lvl-dot {{.Level}}"></span>{{$.L.T .Title}} <span class="muted">— {{$.L.T (index $.LevelTitles .Level)}}</span></li>{{end}}
+  </ul>
+  <p class="muted small">{{.L.T "The link works until %s." (.Offer.Invitation.ExpiresAt.Local.Format "2006-01-02 15:04")}}</p>
+</div>
+{{template "invite-join" .}}
+{{end}}
+{{end}}
+
+{{/* How to join: the same for a project's and a team's invitation. */}}
+{{define "invite-join"}}
+{{if eq .Problem "email"}}<p class="alert" role="alert">{{.L.T "The invitation is for %s, and you are signed in as %s. Sign in with the invited email to join." .Email .MyEmail}}</p>{{end}}
+{{if .Me}}
+  {{if .Mine}}
+  <form method="post" action="{{.Self}}">{{.CSRFField}}<button>{{if .TeamOffer}}{{.L.T "Join the team"}}{{else}}{{.L.T "Join the project"}}{{end}}</button></form>
+  {{else}}
+  <p class="alert info">{{.L.T "The invitation is for %s, and you are signed in as %s. Sign in with the invited email to join." .Email .MyEmail}}</p>
+  <form method="post" action="/logout">{{.CSRFField}}<button class="outlined">{{.L.T "Log out"}}</button></form>
+  {{end}}
+{{else}}
+  <p>{{.L.T "To join, sign in with this email — or register with it, if you have no Luna account yet."}}</p>
+  <p class="tools"><a class="btn" href="{{.RegisterURL}}">{{.L.T "Register"}}</a> <a class="btn outlined" href="{{.LoginURL}}">{{.L.T "Log in"}}</a></p>
+{{end}}
+{{end}}

@@ -124,7 +124,11 @@ func TestUkrainianContent(t *testing.T) {
 				out = append(out, regexp.MustCompile(`\{\{[a-z.]+\}\}|\]\([^)]+\)|`+"`[^`\n]+`").FindAllString(fenced.ReplaceAllString(s, ""), -1)...)
 				return strings.Join(out, "\n")
 			}
-			if shape(string(a)) != shape(string(b)) {
+			// A picture has a copy per language (shot-files.ru.webp, shot-files.uk.webp).
+			same := func(s string) string {
+				return regexp.MustCompile(`(/assets/site/[a-z0-9-]+)\.(?:ru|uk)\.`).ReplaceAllString(s, "$1.xx.")
+			}
+			if same(shape(string(a))) != same(shape(string(b))) {
 				t.Errorf("%s does not match %s (headings, code, links or placeholders)", uk, p)
 			}
 		}

@@ -1,0 +1,11 @@
+{
+  "files": [
+    {
+      "file": "luna-scripting.js",
+      "package": "luna-scripts/editor",
+      "version": "0.1.0",
+      "source": "luna-scripts editor 0.1.0: @blueprintsjs/core 1.0.1, editor 1.0.1, flow 0.1.0",
+      "sha256": "6e7efdc704e0b279091151118792bb0dfa4ecc10f43abbea5557a8a1ae5fd3be"
+    }
+  ]
+}

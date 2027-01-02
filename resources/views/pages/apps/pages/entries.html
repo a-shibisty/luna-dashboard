@@ -1,54 +1,63 @@
-{{define "title"}}{{.L.T "Entries"}} · {{.Application.Name}} · {{.App}}{{end}}
+{{define "title"}}{{.L.T "Pages of “%s”" .Page.Name}} · {{.Application.Name}} · {{.App}}{{end}}
 {{define "content"}}
-<p><a href="/apps/{{.Application.PublicID}}">← {{.Application.Name}}</a> · <a href="{{.URL}}">{{.L.T "Open the page editor"}}</a></p>
-<h1>{{.L.T "Entries"}}</h1>
-<p class="muted">{{.L.T "Quick forms for the entries of %s's templates, without the canvas. Templates and their fields are made in the page editor (Content panel)." .Application.Name}}</p>
-
-{{range .Groups}}
-<h2>{{.Template.Name}}</h2>
-{{if .Template.Fields}}
-<p class="muted">{{$.L.T "Fields:"}} {{range $i, $f := .Template.Fields}}{{if $i}}, {{end}}{{$f.Title}} <span class="badge">{{$.L.T $f.Type}}</span>{{end}}</p>
+{{if not .Framed}}<p><a href="/pages?project={{.Application.PublicID}}">← {{.L.T "Pages of %s" .Application.Name}}</a></p>{{end}}
+<div class="page-head">
+  <div><h1 class="dup">{{.L.T "Pages of “%s”" .Page.Name}}</h1>
+    <div class="sub">{{if .HasFields}}{{.L.T "The pages filled in through the fields “%s”. Each shows the design of “%s” with its own values, at its own address." .Fields.Name .Page.Name}}{{else}}{{.L.T "This page has no custom fields yet."}}{{end}}</div></div>
+  {{$id := .Application.PublicID}}{{if and .HasFields (.Grants.Can $id "pages" "edit")}}<div class="tools"><button type="button" id="add-record">{{icon "add"}}{{.L.T "Add a page"}}</button></div>{{end}}
+</div>
+{{if not .HasFields}}
+<p class="alert info">{{.L.T "Pages are filled in through custom fields: add them to this page first."}} {{if .Grants.Can .Application.PublicID "fields" "edit"}}<a href="/apps/{{.Application.PublicID}}/fields/new?page={{.Page.ID}}">{{.L.T "Add custom fields"}}</a>{{end}}</p>
 {{else}}
-<p class="muted">{{$.L.T "This template has no fields yet: mark some in the page editor."}}</p>
-{{end}}
-{{if .Entries}}
-<div class="table-wrap"><table>
-  <tr><th>{{$.L.T "Name"}}</th><th>{{$.L.T "Slug"}}</th><th>{{$.L.T "Status"}}</th><th>{{$.L.T "Changed"}}</th></tr>
-  {{range .Entries}}
-  <tr>
-    <td><a href="{{$.URL}}/entries/{{.ID}}">{{.Name}}</a></td>
-    <td><code>{{.Slug}}</code></td>
-    <td><span class="badge">{{$.L.T .Status}}</span></td>
-    <td class="muted">{{.UpdatedAt.Format "2006-01-02 15:04"}}</td>
-  </tr>
-  {{end}}
-</table></div>
-{{else}}
-<p class="muted">{{$.L.T "No entries yet."}}</p>
-{{end}}
-{{else}}
-<p class="muted">{{.L.T "No templates yet. Make one in the page editor: a template is a design whose elements are marked as fields (Product: title, price, photo…); its entries are only values."}}</p>
-{{end}}
-
-{{if .Groups}}
-<h2>{{.L.T "New entry"}}</h2>
-<form class="card" method="post" action="{{.URL}}/entries">
+{{if eq .Did "deleted"}}<p class="alert info" role="status">{{.L.T "Deleted."}}</p>{{end}}
+{{if .Grants.Can .Application.PublicID "pages" "edit"}}<form class="card new-record" id="new-record" method="post" action="{{.URL}}/entries" {{if not .Adding}}hidden{{end}}>
   {{.CSRFField}}
-  <label>{{.L.T "Template"}}
-    <select name="template" required>
-      {{range .Groups}}<option value="{{.Template.ID}}" {{if eq .Template.ID $.Form.Template}}selected{{end}}>{{.Template.Name}}</option>{{end}}
-    </select>
-    {{with .Errors}}{{template "error" index . "template"}}{{end}}
-  </label>
+  <input type="hidden" name="page" value="{{.Page.ID}}">
   <label>{{.L.T "Name"}}
     <input name="name" value="{{.Form.Name}}" maxlength="200" required>
-    {{with .Errors}}{{template "error" index . "name"}}{{end}}
-  </label>
-  <label><span>{{.L.T "Slug"}} <span class="muted">{{.L.T "optional, made from the name: /products/coffee-grinder"}}</span></span>
-    <input name="slug" value="{{.Form.Slug}}" maxlength="255" placeholder="/products/coffee-grinder">
-    {{with .Errors}}{{template "error" index . "slug"}}{{end}}
-  </label>
-  <button>{{.L.T "Create"}}</button>
-</form>
+    {{with .Errors}}{{template "error" index . "name"}}{{end}}</label>
+  <label><span>{{.L.T "Address"}} <span class="muted">{{.L.T "optional: made from the name, under the page's own"}}</span></span>
+    <input name="slug" value="{{.Form.Slug}}" maxlength="255" placeholder="{{pagePath .Page.Slug}}…">
+    {{with .Errors}}{{template "error" index . "slug"}}{{end}}</label>
+  <div class="tools"><button>{{.L.T "Create and fill in"}}</button> <button type="button" class="text" id="add-record-cancel">{{.L.T "Cancel"}}</button></div>
+</form>{{end}}
+<div class="data">
+  <form class="filters" method="get" action="{{.URL}}/entries" onsubmit="return false">
+    {{icon "filter_list"}}
+    <label class="f search"><span>{{.L.T "Quick search"}}</span><input type="search" name="q" data-live placeholder="{{.L.T "Type to filter"}}…" autocomplete="off"></label>
+    <label class="f"><span>{{.L.T "Search in"}}</span><select data-live-in><option value="">{{.L.T "Everywhere"}}</option><option value="name">{{.L.T "Name"}}</option><option value="address">{{.L.T "Address"}}</option><option value="status">{{.L.T "Status"}}</option></select></label>
+    <span class="count" data-count>{{.L.N (len .Rows) "row"}}</span>
+  </form>
+  {{if .Grants.Can .Application.PublicID "pages" "publish"}}{{template "list-bulk" .}}{{end}}
+  <div class="table-wrap"><table data-search>
+    <thead><tr><th class="tick"><input type="checkbox" id="pick-all" aria-label="{{.L.T "Select all"}}" title="{{.L.T "Select all"}}"></th><th>{{.L.T "Name"}}</th><th>{{.L.T "Address"}}</th><th>{{.L.T "Status"}}</th><th>{{.L.T "Updated"}}</th><th class="actions"></th></tr></thead>
+    <tbody>
+    {{range .Rows}}
+    <tr>
+      {{if or .Own (not ($.Grants.Can $.Application.PublicID "pages" "publish"))}}<td class="tick"></td>{{else}}{{template "row-tick" (dict "app" $.Application.PublicID "id" .ID "label" .Name)}}{{end}}
+      <td class="name" data-f="name"><a href="{{$.URL}}/entries/{{.ID}}">{{.Name}}</a>{{if .Own}} <span class="chip" title="{{$.L.T "The page itself: its own values of the fields"}}">{{icon "home"}}{{$.L.T "the page itself"}}</span>{{end}}</td>
+      <td data-f="address"><code>{{pagePath .Slug}}</code></td>
+      <td data-f="status">{{template "status-chip" (dict "s" .Status "L" $.L)}}</td>
+      <td class="muted">{{.UpdatedAt.Format "2006-01-02 15:04"}}</td>
+      <td class="actions"><span class="row-actions">
+        <a class="icon-btn small" href="{{$.URL}}/preview?id={{.ID}}" target="_blank" rel="noopener" title="{{$.L.T "Preview"}}" aria-label="{{$.L.T "Preview"}}">{{icon "visibility"}}</a>
+        <a class="icon-btn small" href="{{$.URL}}/entries/{{.ID}}" title="{{$.L.T "Edit"}}" aria-label="{{$.L.T "Edit"}}: {{.Name}}">{{icon "edit"}}</a>
+        {{if not .Own}}{{template "row-delete" (dict "root" $ "list" "pages" "app" $.Application.PublicID "id" .ID "ask" ($.L.T "Delete the page “%s”?" .Name))}}{{end}}
+      </span></td>
+    </tr>
+    {{end}}
+    <tr class="none" {{if .Rows}}hidden{{end}}><td colspan="6">{{if .Rows}}{{.L.T "Nothing matches."}}{{else}}{{.L.T "No pages yet: add the first one."}}{{end}}</td></tr>
+    </tbody>
+  </table></div>
+</div>
+<script>
+(function () {
+  var f = document.getElementById('new-record'), b = document.getElementById('add-record'), x = document.getElementById('add-record-cancel');
+  if (!f || !b) return;
+  b.addEventListener('click', function () { f.hidden = false; f.elements.name.focus(); });
+  x.addEventListener('click', function () { f.hidden = true; });
+  if (!f.hidden) f.elements.name.focus();
+})();
+</script>
 {{end}}
 {{end}}

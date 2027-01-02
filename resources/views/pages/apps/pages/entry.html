@@ -1,9 +1,11 @@
 {{define "title"}}{{.Entry.Name}} · {{.Application.Name}} · {{.App}}{{end}}
 {{define "content"}}
-<p><a href="/pages?project={{.Application.PublicID}}">← {{.L.T "Pages of %s" .Application.Name}}</a></p>
+<p>{{if .ListURL}}<a href="{{.ListURL}}">← {{.L.T "Pages of “%s”" .ListName}}</a>{{else}}<a href="/pages?project={{.Application.PublicID}}">← {{.L.T "Pages of %s" .Application.Name}}</a>{{end}}</p>
 <h1>{{.Entry.Name}}</h1>
 <p class="muted">{{with .Template.Name}}{{.}}{{else}}{{$.L.T "(template gone)"}}{{end}} · <span class="badge">{{.L.T .Entry.Status}}</span> · {{.L.T "version %d" .Entry.Version}}
   · <a href="{{.PagesURL}}/preview?id={{.Entry.ID}}" target="_blank" rel="noopener">{{.L.T "Preview"}}</a></p>
+{{if eq .Did "draft"}}<p class="alert info" role="status">{{.L.T "The draft is saved."}}</p>{{end}}
+{{if eq .Did "published"}}<p class="alert info" role="status">{{.L.T "Saved and published."}}</p>{{end}}
 {{with .Notice}}<p class="error">{{.}}</p>{{end}}
 {{with .Errors}}<p class="error">{{$.L.T "Check the fields marked below."}}</p>{{end}}
 
@@ -18,17 +20,70 @@
     <input name="slug" value="{{.Entry.Slug}}" maxlength="255">
     {{with .Errors}}{{template "error" index . "slug"}}{{end}}
   </label>
-  {{range .Inputs}}{{template "field-input" (dict "In" . "L" $.L)}}{{end}}
+  {{if .Choices}}<label><span>{{.L.T "Template"}} <span class="muted">{{.L.T "the fields and the design of the page; after a change, save to see the new fields"}}</span></span>
+    <select name="template">{{range .Choices}}<option value="{{.ID}}" {{if eq .ID $.Entry.TemplateID}}selected{{end}}>{{.Name}}</option>{{end}}</select>
+    {{with .Errors}}{{template "error" index . "template"}}{{end}}</label>{{end}}
+  {{range .Inputs}}{{template "field-input" (dict "In" . "L" $.L "App" $.Application.PublicID)}}{{end}}
+  {{with .SEO}}
+  <fieldset class="seo">
+    <legend>{{$.L.T "Search engines and social networks"}} <span class="muted">{{$.L.T "what is empty comes from the site's settings"}}</span></legend>
+    <input type="hidden" name="seo" value="1">
+    {{with $.Owner}}<p class="muted small">{{$.L.T "An empty title, description, keywords or picture takes the SEO of the page “%s”: it is the default of the pages filled in through its fields." .Name}}</p>{{end}}
+    <label><span>{{$.L.T "Title in search results"}} <span class="muted">{{$.L.T "the page's name when empty"}}</span></span>
+      <input name="seo_title" value="{{.Title}}" maxlength="200">
+      {{with $.Errors}}{{template "error" index . "seo_title"}}{{end}}</label>
+    <label>{{$.L.T "Description"}}
+      <textarea name="seo_description" rows="2" maxlength="500">{{.Description}}</textarea>
+      {{with $.Errors}}{{template "error" index . "seo_description"}}{{end}}</label>
+    <label><span>{{$.L.T "Keywords"}} <span class="muted">{{$.L.T "separated by commas"}}</span></span>
+      <input name="seo_keywords" value="{{.Keywords}}" maxlength="500">
+      {{with $.Errors}}{{template "error" index . "seo_keywords"}}{{end}}</label>
+    <label><span>{{$.L.T "Picture for links"}} <span class="muted">{{$.L.T "shown when the page is shared (Open Graph)"}}</span></span>
+<span class="with-pick"><input id="seo-image" name="seo_image" value="{{.Image}}" maxlength="2000" placeholder="https://…" inputmode="url"><a class="btn outlined pick-btn" data-pick-for="seo-image" href="/apps/{{$.Application.PublicID}}/files?pick=image" title="{{$.L.T "Pick an image from the project's files"}}">{{icon "folder"}}{{$.L.T "Files"}}</a></span>
+      {{with $.Errors}}{{template "error" index . "seo_image"}}{{end}}</label>
+    <label class="check"><input type="checkbox" name="seo_noindex" value="1" {{if .Noindex}}checked{{end}}>{{$.L.T "Hide this page from search engines"}}</label>
+  </fieldset>
+  {{end}}
   <p class="actions">
-    <button>{{.L.T "Save draft"}}</button>
-    <button formaction="{{.URL}}/publish">{{.L.T "Save and publish"}}</button>
+    {{if .Grants.Can .Application.PublicID "pages" "edit"}}<button>{{.L.T "Save draft"}}</button>{{else}}<span class="muted">{{.L.T "You can look, not change: your role in this project has no editing here."}}</span>{{end}}
+    {{if .Grants.Can .Application.PublicID "pages" "publish"}}<button formaction="{{.URL}}/publish">{{.L.T "Save and publish"}}</button>{{end}}
   </p>
 </form>
 
-<form method="post" action="{{.URL}}/delete">{{.CSRFField}}<button class="danger">{{.L.T "Delete the entry"}}</button></form>
+<script>
+// A gallery: the last row is empty; once it gets an address, a new empty
+// row follows it, and the row shows its picture.
+(function () {
+  document.querySelectorAll('[data-gallery]').forEach(function (g) {
+    var list = g.querySelector('.gallery-list');
+    var grow = function () {
+      var rows = list.querySelectorAll('.gallery-item'), last = rows[rows.length - 1];
+      if (!last || !last.querySelector('input[name$=".url"]').value.trim()) return;
+      var n = +last.dataset.index + 1, row = last.cloneNode(true), old = g.dataset.id + '-' + last.dataset.index, id = g.dataset.id + '-' + n;
+      row.dataset.index = n;
+      row.querySelectorAll('input').forEach(function (i) {
+        i.name = i.name.replace(g.dataset.name + '.' + last.dataset.index + '.', g.dataset.name + '.' + n + '.');
+        if (i.id === old) i.id = id;
+        if (i.type === 'checkbox') i.closest('label').remove(); else i.value = '';
+      });
+      var pick = row.querySelector('[data-pick-for]'); if (pick) pick.setAttribute('data-pick-for', id);
+      row.querySelector('.gallery-thumb').innerHTML = '';
+      list.appendChild(row);
+    };
+    g.addEventListener('change', function (e) {
+      if (!e.target.name || !/\.url$/.test(e.target.name)) return;
+      var thumb = e.target.closest('.gallery-item').querySelector('.gallery-thumb'), v = e.target.value.trim();
+      thumb.innerHTML = '';
+      if (/^(https?:\/\/|\/)/.test(v)) { var img = document.createElement('img'); img.src = v; img.alt = ''; thumb.appendChild(img); }
+      grow();
+    });
+  });
+})();
+</script>
+{{if and .Owner (.Grants.Can .Application.PublicID "pages" "manage")}}<form method="post" action="{{.URL}}/delete" data-confirm="{{.L.T "Delete the page “%s”?" .Entry.Name}}">{{.CSRFField}}<button class="danger">{{.L.T "Delete the page"}}</button></form>{{end}}
 {{end}}
 
-{{define "field-input"}}{{$L := .L}}{{with .In}}
+{{define "field-input"}}{{$L := .L}}{{$App := .App}}{{with .In}}
 {{if eq .Field.Input ""}}
 {{if ne .Field.Type "message"}}<div class="field readonly"><span>{{.Field.Title}} <span class="badge">{{$L.T .Field.Type}}</span></span>
   <p class="muted">{{$L.T "Edited in the page editor (Storage)."}}</p></div>{{end}}
@@ -39,7 +94,7 @@
   {{range .Items}}
   <fieldset class="item">
     <legend>{{if .New}}{{$L.T "New item"}} <span class="muted">{{$L.T "(left empty, it is not added)"}}</span>{{else}}{{$L.T "Item %d" .Number}}{{end}}</legend>
-    {{range .Fields}}{{template "field-input" (dict "In" . "L" $L)}}{{end}}
+    {{range .Fields}}{{template "field-input" (dict "In" . "L" $L "App" $App)}}{{end}}
     {{if not .New}}<label class="check"><input type="checkbox" name="{{.Name}}.remove" value="1"> {{$L.T "Remove this item"}}</label>{{end}}
   </fieldset>
   {{end}}
@@ -50,9 +105,34 @@
 {{else if eq .Field.Type "image"}}
 <fieldset>
   <legend>{{.Field.Title}}{{if .Field.Required}} *{{end}} <span class="badge">{{$L.T "image"}}</span></legend>
-  <label>URL <input type="url" id="{{.ID}}" name="{{.Name}}.url" value="{{.URL}}" placeholder="https://…"></label>
+  <label>URL <span class="with-pick"><input type="url" id="{{.ID}}" name="{{.Name}}.url" value="{{.URL}}" placeholder="https://…">{{if $App}}<a class="btn outlined pick-btn" data-pick-for="{{.ID}}" href="/apps/{{$App}}/files?pick=image" title="{{$L.T "Pick an image from the project's files"}}">{{icon "folder"}}{{$L.T "Files"}}</a>{{end}}</span></label>
   <label>{{$L.T "Alternative text"}} <input name="{{.Name}}.alt" value="{{.Alt}}"></label>
   {{with .Error}}<span class="error">{{$L.Msg .}}</span>{{end}}
+</fieldset>
+{{else if eq .Field.Type "file"}}
+<fieldset>
+  <legend>{{.Field.Title}}{{if .Field.Required}} *{{end}} <span class="badge">{{$L.T "file"}}</span></legend>
+  <label>URL <span class="with-pick"><input id="{{.ID}}" name="{{.Name}}.url" value="{{.URL}}" placeholder="https://…" inputmode="url">{{if $App}}<a class="btn outlined pick-btn" data-pick-for="{{.ID}}" href="/apps/{{$App}}/files?pick=file" title="{{$L.T "Pick a file from the project's files"}}">{{icon "folder"}}{{$L.T "Files"}}</a>{{end}}</span></label>
+  <label><span>{{$L.T "Name"}} <span class="muted">{{$L.T "what the link says; empty: the file's own name"}}</span></span> <input id="{{.ID}}-name" name="{{.Name}}.name" value="{{.FileName}}" maxlength="255"></label>
+  {{with .Error}}<span class="error">{{$L.Msg .}}</span>{{end}}
+</fieldset>
+{{else if eq .Field.Type "gallery"}}
+<fieldset class="gallery" data-gallery data-name="{{.Name}}" data-id="{{.ID}}">
+  <legend>{{.Field.Title}}{{if .Field.Required}} *{{end}} <span class="badge">{{$L.T "gallery"}}</span></legend>
+  {{with .Error}}<span class="error">{{$L.Msg .}}</span>{{end}}
+  <ol class="gallery-list">
+  {{range .Pictures}}
+  <li class="gallery-item" data-index="{{.Index}}">
+    <span class="gallery-thumb">{{if .URL}}<img src="{{.URL}}" alt="" loading="lazy" decoding="async">{{end}}</span>
+    <span class="gallery-fields">
+      <label>URL <span class="with-pick"><input id="{{.ID}}" name="{{.Name}}.url" value="{{.URL}}" placeholder="https://…" inputmode="url">{{if $App}}<a class="btn outlined pick-btn" data-pick-for="{{.ID}}" href="/apps/{{$App}}/files?pick=image" title="{{$L.T "Pick an image from the project's files"}}">{{icon "folder"}}{{$L.T "Files"}}</a>{{end}}</span></label>
+      <label>{{$L.T "Alternative text"}} <input name="{{.Name}}.alt" value="{{.Alt}}"></label>
+      {{if not .New}}<label class="check"><input type="checkbox" name="{{.Name}}.remove" value="1"> {{$L.T "Remove this picture"}}</label>{{end}}
+    </span>
+  </li>
+  {{end}}
+  </ol>
+  <p class="muted small">{{$L.T "A picture picked into the last, empty row adds the next empty row. The order is the rows' order."}}</p>
 </fieldset>
 {{else if eq .Field.Type "link"}}
 <fieldset>

@@ -161,9 +161,14 @@ func TestStudioAPI(t *testing.T) {
 		t.Fatalf("forwarded %+v", got)
 	}
 
+	if got := studio.GetJSON("/studio/v1/apps").AssertOK(); true {
+		got.AssertJSONPath("items.0.owner", true).AssertJSONPath("items.0.access.templates", "manage")
+	}
+
 	// Someone else's application; no token; a bad one; a session cookie alone.
 	other := developer(t, apptest.New(t, app), "eve@example.com")
 	otherApp := createApp(t, other, "Eve's")
+	n = pages.count() // a new project asks luna-pages for its home page
 	studio.GetJSON("/studio/v1/apps/" + otherApp + "/pages/api/editor/pages").AssertNotFound()
 	apptest.New(t, app).GetJSON("/studio/v1/apps").AssertUnauthorized().AssertHeader("WWW-Authenticate", `Bearer realm="luna-studio"`)
 	apptest.New(t, app).WithToken("lst_" + strings.Repeat("x", 43)).GetJSON("/studio/v1/apps").AssertUnauthorized()
@@ -189,4 +194,76 @@ func TestStudioAPI(t *testing.T) {
 	s2.GetJSON("/studio/v1/me").AssertOK()
 	s2.PostJSON("/studio/revoke", nil).AssertStatus(http.StatusNoContent)
 	s2.GetJSON("/studio/v1/me").AssertUnauthorized()
+}
+
+// The studio has in a shared project what its person has in the
+// dashboard: the list says so, and the calls are checked the same way.
+func TestStudioForMembers(t *testing.T) {
+	pages := newFakePages(t)
+	newFakeForms(t)
+	app := newApp(t)
+	ann := developer(t, apptest.New(t, app), "ann@example.com")
+	bob := developer(t, apptest.New(t, app), "bob@example.com")
+	cat := developer(t, apptest.New(t, app), "cat@example.com")
+	shop := createApp(t, ann, "Shop")
+	base := "/studio/v1/apps/" + shop
+	pid := "0b0f7a52-9a64-4c55-8a51-6c7a1f1e2d3c"
+	studio := apptest.New(t, app).WithToken(signInStudioAs(t, app, bob))
+
+	// Not shared yet: not listed, not reachable, nothing said.
+	studio.GetJSON("/studio/v1/apps").AssertOK().AssertJSONCount("items", 0)
+	if h := studio.GetJSON(base + "/pages/api/editor/pages").AssertNotFound().Header().Get("X-Luna-Denied"); h != "" {
+		t.Fatalf("an outsider's studio is told %q", h)
+	}
+
+	share := func(email, role string, more url.Values) {
+		t.Helper()
+		v := url.Values{"email": {email}, "role": {role}}
+		for k, x := range more {
+			v[k] = x
+		}
+		ann.Get("/apps/" + shop + "/members")
+		ann.Post("/apps/"+shop+"/members", v).AssertRedirect("/apps/" + shop + "/members?saved=saved")
+	}
+
+	// A content editor: designs to look at, pages to write, files to add.
+	share("bob@example.com", "editor", nil)
+	studio.GetJSON("/studio/v1/apps").AssertOK().AssertJSONCount("items", 1).AssertJSONPath("items.0.id", shop).AssertJSONPath("items.0.owner", false).
+		AssertJSONPath("items.0.access.templates", "view").AssertJSONPath("items.0.access.pages", "edit").AssertJSONPath("items.0.access.files", "edit").AssertJSONPath("items.0.access.forms", "view")
+	studio.GetJSON(base + "/pages/api/editor/pages").AssertOK()
+	n := pages.count()
+	studio.PutJSON(base+"/pages/api/editor/pages/"+pid, map[string]any{"name": "Hacked"}).AssertNotFound().AssertHeader("X-Luna-Denied", "edit")
+	studio.PostJSON(base+"/pages/api/editor/pages/"+pid+"/publish", nil).AssertNotFound().AssertHeader("X-Luna-Denied", "publish")
+	studio.Delete(base+"/pages/api/editor/pages/"+pid).AssertNotFound().AssertHeader("X-Luna-Denied", "manage")
+	studio.PutJSON(base+"/forms/api/forms/contact", map[string]any{"name": "Contact"}).AssertNotFound().AssertHeader("X-Luna-Denied", "edit")
+	if pages.count() != n {
+		t.Fatal("luna-pages was asked for refused requests")
+	}
+	studio.PutJSON(base+"/pages/api/content/entries/"+pid, map[string]any{"name": "Post", "values": map[string]any{}}).AssertSuccessful() // Pages at edit
+
+	// A designer saves and publishes designs and deletes them.
+	share("bob@example.com", "designer", nil)
+	studio.GetJSON("/studio/v1/apps").AssertJSONPath("items.0.access.templates", "manage")
+	studio.PutJSON(base+"/pages/api/editor/pages/"+pid, map[string]any{"name": "Home"}).AssertOK()
+	studio.PutJSON(base+"/forms/api/forms/contact", map[string]any{"name": "Contact"}).AssertCreated()
+
+	// Someone with nothing the studio works with is not offered the project.
+	none := url.Values{}
+	for _, s := range []string{"pages", "templates", "fields", "files", "forms"} {
+		none["level_"+s] = []string{"none"}
+	}
+	none["level_messages"] = []string{"view"}
+	share("cat@example.com", "viewer", none)
+	cats := apptest.New(t, app).WithToken(signInStudioAs(t, app, cat))
+	cats.GetJSON("/studio/v1/apps").AssertOK().AssertJSONCount("items", 0)
+	cats.GetJSON(base + "/pages/api/editor/pages").AssertNotFound()
+
+	// Removed from the project: the studio loses it at once.
+	bobID := regexp.MustCompile(`/members/(\d+)/delete`).FindStringSubmatch(ann.Get("/apps/" + shop + "/members").Body.String())
+	if bobID == nil {
+		t.Fatal("no remove form")
+	}
+	ann.Post("/apps/"+shop+"/members/"+bobID[1]+"/delete", nil)
+	studio.GetJSON("/studio/v1/apps").AssertOK().AssertJSONCount("items", 0)
+	studio.GetJSON(base + "/pages/api/editor/pages").AssertNotFound()
 }

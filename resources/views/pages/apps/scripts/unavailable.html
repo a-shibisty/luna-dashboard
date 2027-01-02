@@ -1,0 +1,6 @@
+{{define "title"}}{{.L.T "Scripting"}} · {{.Application.Name}} · {{.App}}{{end}}
+{{define "content"}}
+<p><a href="/scripts?project={{.Application.PublicID}}">← {{.L.T "Scripting"}}</a></p>
+<h1>{{.L.T "Scripting"}}</h1>
+<p class="error">{{.Message}}</p>
+{{end}}

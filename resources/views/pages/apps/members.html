@@ -1,0 +1,156 @@
+{{define "title"}}{{.L.T "Members"}} · {{.Application.Name}} · {{.App}}{{end}}
+{{define "content"}}
+<p><a href="/settings?project={{.Application.PublicID}}">← {{.L.T "Settings"}}</a></p>
+<div class="page-head">
+  <div><h1>{{.L.T "Members"}} <span class="muted">· {{.Application.Name}}</span></h1>
+    <div class="sub">{{.L.T "Who this project is shared with. A role opens sections at a level; any section can be set by itself on top of the role."}}</div></div>
+  {{if .IsMember}}<div class="tools"><form class="inline" method="post" action="/apps/{{.Application.PublicID}}/leave" data-confirm="{{.L.T "Leave the project “%s”? You will no longer see it." .Application.Name}}">{{.CSRFField}}<button class="outlined">{{.L.T "Leave the project"}}</button></form></div>{{end}}
+</div>
+{{with .Card}}{{template "invite-card" (dict "c" . "L" $.L)}}{{end}}
+{{if eq .Did "saved"}}<p class="alert info" role="status">{{.L.T "Saved."}}</p>{{end}}
+{{if eq .Did "removed"}}<p class="alert info" role="status">{{.L.T "Removed."}}</p>{{end}}
+{{if eq .Did "handed"}}<p class="alert info" role="status">{{.L.T "The project is handed over. You are in it as an Admin now."}}</p>{{end}}
+{{with .Errors}}{{with index . "transfer"}}<p class="alert" role="alert">{{$.L.T (index . 0)}}</p>{{end}}{{end}}
+{{if eq .Did "invited"}}<p class="alert info" role="status">{{.L.T "No account has this email yet, so an invitation is sent by letter. The link in it works a week; the person joins after signing in or registering with this email."}}</p>{{end}}
+{{if eq .Did "invitation-revoked"}}<p class="alert info" role="status">{{.L.T "The invitation is taken back: its link no longer works."}}</p>{{end}}
+{{with .Errors}}{{with index . "member"}}<p class="alert" role="alert">{{$.L.T (index . 0)}}</p>{{end}}{{end}}
+
+<div class="data">
+  <div class="table-wrap"><table class="members">
+    <thead><tr><th>{{.L.T "Who"}}</th><th>{{.L.T "Role"}}</th>{{range .SectionKeys}}<th class="lvl">{{$.L.T (index $.SectionTitles .)}}</th>{{end}}<th class="actions"></th></tr></thead>
+    <tbody>
+    <tr>
+      <td class="name">{{with .Owner}}{{.}}{{else}}—{{end}}</td>
+      <td><span class="chip ok">{{.L.T "Owner"}}</span></td>
+      {{range .SectionKeys}}<td class="lvl"><span class="lvl-dot manage" title="{{$.L.T "Manage"}}"></span></td>{{end}}
+      <td></td>
+    </tr>
+    {{range .Rows}}
+    <tr>
+      <td class="name">{{if .Name}}{{.Name}} <span class="muted">{{.Email}}</span>{{else}}{{.Email}}{{end}}{{if .Mine}} <span class="chip">{{$.L.T "you"}}</span>{{end}}</td>
+      <td>{{$.L.T (roleTitle .Role)}}</td>
+      {{range .Sections}}<td class="lvl"><span class="lvl-dot {{.Level}}" title="{{.Title}}: {{$.L.T (index $.LevelTitles .Level)}}"></span>{{if ne .Level .FromRole}}<span class="lvl-own" title="{{$.L.T "Set by itself, over the role"}}">*</span>{{end}}{{if .Narrowed}}<span class="lvl-part" title="{{$.L.T "Only"}}: {{with .Only}}{{.}}{{else}}—{{end}}">◔</span>{{end}}</td>{{end}}
+      <td class="actions"><span class="row-actions">{{if .CanEdit}}
+{{if $.Grants.Can $.Application.PublicID "settings" "manage"}}        <button type="button" class="icon-btn small" data-member="{{.Email}}" data-role="{{.Role}}" {{range .Sections}}data-level-{{.Key}}="{{if ne .Level .FromRole}}{{.Level}}{{end}}" {{if .Narrowed}}data-narrow-{{.Key}}="{{.OnlyIDs}}" {{end}}{{end}}title="{{$.L.T "Edit"}}" aria-label="{{$.L.T "Edit"}}: {{.Email}}">{{icon "edit"}}</button>
+        <form class="inline" method="post" action="/apps/{{$.Application.PublicID}}/members/{{.ID}}/delete" data-confirm="{{$.L.T "Stop sharing the project with %s?" .Email}}">{{$.CSRFField}}<button class="icon-btn small" title="{{$.L.T "Remove"}}" aria-label="{{$.L.T "Remove"}}: {{.Email}}">{{icon "delete"}}</button></form>{{end}}
+      {{end}}</span></td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  <p class="lvl-legend muted small">{{range .Levels}}<span><span class="lvl-dot {{.}}"></span>{{$.L.T (index $.LevelTitles .String)}}</span>{{end}}<span>* {{.L.T "set by itself, over the role"}}</span><span>◔ {{.L.T "a part of the section only"}}</span></p>
+</div>
+
+{{with .Invited}}
+<h2>{{$.L.T "Invited, not joined yet"}}</h2>
+<div class="data">
+  <div class="table-wrap"><table class="members invited">
+    <thead><tr><th>{{$.L.T "Email"}}</th><th>{{$.L.T "Role"}}</th>{{range $.SectionKeys}}<th class="lvl">{{$.L.T (index $.SectionTitles .)}}</th>{{end}}<th>{{$.L.T "The link works until"}}</th><th class="actions"></th></tr></thead>
+    <tbody>
+    {{range .}}
+    <tr>
+      <td class="name">{{.Email}}</td>
+      <td>{{$.L.T (roleTitle .Role)}}</td>
+      {{range .Sections}}<td class="lvl"><span class="lvl-dot {{.Level}}" title="{{.Title}}: {{$.L.T (index $.LevelTitles .Level)}}"></span>{{if ne .Level .FromRole}}<span class="lvl-own">*</span>{{end}}{{if .Narrowed}}<span class="lvl-part" title="{{$.L.T "Only"}}: {{with .Only}}{{.}}{{else}}—{{end}}">◔</span>{{end}}</td>{{end}}
+      <td>{{if .Expired}}<span class="chip warn">{{$.L.T "expired"}}</span>{{else}}<span class="muted">{{.ExpiresAt.Local.Format "2006-01-02 15:04"}}</span>{{end}}</td>
+      <td class="actions"><span class="row-actions">{{if .CanEdit}}
+        <form class="inline" method="post" action="/apps/{{$.Application.PublicID}}/members/invitations/{{.ID}}/resend" data-confirm="{{$.L.T "Make a new link with a QR code for %s? The link sent before stops working." .Email}}">{{$.CSRFField}}<input type="hidden" name="quiet" value="1"><button class="icon-btn small" title="{{$.L.T "A new link with a QR code, to pass on yourself (no letter)"}}" aria-label="{{$.L.T "A new link with a QR code, to pass on yourself (no letter)"}}: {{.Email}}">{{icon "qr_code"}}</button></form>
+        <form class="inline" method="post" action="/apps/{{$.Application.PublicID}}/members/invitations/{{.ID}}/resend">{{$.CSRFField}}<button class="icon-btn small" title="{{$.L.T "Send the letter again, with a new link for a week"}}" aria-label="{{$.L.T "Send the letter again, with a new link for a week"}}: {{.Email}}">{{icon "mail"}}</button></form>
+        <form class="inline" method="post" action="/apps/{{$.Application.PublicID}}/members/invitations/{{.ID}}/delete" data-confirm="{{$.L.T "Take the invitation of %s back?" .Email}}">{{$.CSRFField}}<button class="icon-btn small" title="{{$.L.T "Take the invitation back"}}" aria-label="{{$.L.T "Take the invitation back"}}: {{.Email}}">{{icon "delete"}}</button></form>
+      {{end}}</span></td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+</div>
+{{end}}
+
+{{if .CanManage}}
+<h2 id="share-title">{{.L.T "Share the project"}}</h2>
+{{if $.Grants.Can $.Application.PublicID "settings" "manage"}}<form method="post" action="/apps/{{.Application.PublicID}}/members" class="card share" id="share-form" aria-labelledby="share-title">
+  {{.CSRFField}}
+  <div class="cf-top">
+    <label><span>{{.L.T "Email"}} <span class="muted">{{.L.T "an existing member is changed; someone without an account gets an invitation by letter"}}</span></span>
+      <input name="email" type="email" value="{{index .Form "email"}}" maxlength="254" required autocomplete="off">
+      {{with .Errors}}{{template "error" index . "email"}}{{end}}</label>
+    <label>{{.L.T "Role"}}
+      <select name="role" id="share-role" required>{{range .Roles}}<option value="{{.Key}}" {{if eq .Key (index $.Form "role")}}selected{{end}}>{{$.L.T .Title}}</option>{{end}}</select>
+      {{with .Errors}}{{template "error" index . "role"}}{{end}}</label>
+  </div>
+  <fieldset>
+    <legend>{{.L.T "Sections"}} <span class="muted">{{.L.T "leave “as the role” unless this person needs more or less in a section"}}</span></legend>
+    <div class="share-grid">
+      {{range $s := .SectionKeys}}
+      <label>{{$.L.T (index $.SectionTitles $s)}}
+        <select name="level_{{$s}}" data-section="{{$s}}">
+          <option value="">{{$.L.T "as the role"}}</option>
+          {{range $.Levels}}<option value="{{.String}}">{{$.L.T (index $.LevelTitles .String)}}</option>{{end}}
+        </select></label>
+      {{end}}
+    </div>
+    {{range $n := .Narrowable}}{{if .Listed}}<input type="hidden" name="only_listed_{{.Key}}" value="1">
+    <div class="share-only" data-narrow="{{.Key}}">
+      <label class="check"><input type="checkbox" name="narrow_{{.Key}}" value="1"> <span>{{$.L.T .Label}} <span class="muted">{{$.L.T .Hint}}</span></span></label>
+      {{with $.Errors}}{{template "error" index . (print "only_" $n.Key)}}{{end}}
+      <div class="only-list" hidden>
+        {{range .Picks}}<label class="check"><input type="checkbox" name="only_{{$n.Key}}" value="{{.ID}}"> <span>{{.Name}} <span class="muted">{{.Path}}</span></span></label>
+        {{else}}<p class="muted small">{{$.L.T $n.None}}</p>{{end}}
+      </div>
+    </div>{{end}}{{end}}
+  </fieldset>
+  <div class="tools"><button>{{.L.T "Share"}}</button></div>
+</form>{{end}}
+<script>
+(function () {
+  var form = document.getElementById('share-form'); if (!form) return;
+  // A section for some of its things only: the list opens with its tick.
+  var parts = [].slice.call(form.querySelectorAll('[data-narrow]'));
+  function showOnly(p) { p.querySelector('.only-list').hidden = !p.querySelector('input[name^=narrow_]').checked; }
+  parts.forEach(function (p) { p.querySelector('input[name^=narrow_]').addEventListener('change', function () { showOnly(p); }); showOnly(p); });
+  // A member's Edit fills the form with what they have.
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-member]'); if (!b) return;
+    form.elements.email.value = b.getAttribute('data-member'); form.elements.role.value = b.getAttribute('data-role');
+    [].forEach.call(form.querySelectorAll('select[data-section]'), function (s) { s.value = b.getAttribute('data-level-' + s.getAttribute('data-section')) || ''; });
+    parts.forEach(function (p) {
+      var key = p.getAttribute('data-narrow'), only = (b.getAttribute('data-narrow-' + key) || '').split(',').filter(Boolean);
+      p.querySelector('input[name^=narrow_]').checked = b.hasAttribute('data-narrow-' + key);
+      [].forEach.call(p.querySelectorAll('.only-list input'), function (i) { i.checked = only.indexOf(i.value) >= 0; });
+      showOnly(p);
+    });
+    form.scrollIntoView({ block: 'center' }); form.elements.role.focus();
+  });
+})();
+</script>
+{{end}}
+{{with .History}}
+<h2>{{$.L.T "History"}}</h2>
+<div class="data">
+  <div class="table-wrap"><table class="history">
+    <thead><tr><th>{{$.L.T "When"}}</th><th>{{$.L.T "Who"}}</th><th>{{$.L.T "What"}}</th></tr></thead>
+    <tbody>
+    {{range .}}<tr><td class="muted nowrap">{{.CreatedAt.Local.Format "2006-01-02 15:04"}}</td><td class="nowrap">{{with .Actor}}{{.}}{{else}}<span class="muted">—</span>{{end}}</td><td>{{.Text}}</td></tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  <p class="muted small" style="margin: 8px 16px">{{$.L.T "The latest 50 changes of who is in the project."}}</p>
+</div>
+{{end}}
+
+{{if .IsOwner}}
+<h2 id="transfer-title">{{.L.T "Hand the project over"}}</h2>
+{{if .Rows}}
+<form method="post" action="/apps/{{.Application.PublicID}}/transfer" class="card share" aria-labelledby="transfer-title" data-confirm="{{.L.T "Hand the project “%s” over? You will no longer be its owner." .Application.Name}}">
+  {{.CSRFField}}
+  <p class="muted small">{{.L.T "One of the members becomes the project's owner: deleting it, its limits, its keys and its vault are theirs from then on. You stay in the project as an Admin. Only the new owner can hand it back."}}</p>
+  <div class="cf-top">
+    <label>{{.L.T "New owner"}}
+      <select name="member" required>{{range .Rows}}<option value="{{.ID}}">{{if .Name}}{{.Name}} — {{end}}{{.Email}}</option>{{end}}</select></label>
+    <label><span>{{.L.T "The project's name"}} <span class="muted">{{.L.T "type it to confirm:"}} {{.Application.Name}}</span></span>
+      <input name="confirm" required autocomplete="off" maxlength="200"></label>
+  </div>
+  <div class="tools"><button class="danger">{{.L.T "Hand over"}}</button></div>
+</form>
+{{else}}<p class="muted">{{.L.T "A project is handed over to one of its members: share it with the person first."}}</p>{{end}}
+{{end}}
+{{end}}

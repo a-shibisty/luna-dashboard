@@ -6,6 +6,7 @@
 package formsapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -298,6 +299,53 @@ func (c *Client) do(ctx context.Context, method, path string, out any) error {
 		if err := json.Unmarshal(data, out); err != nil {
 			return fmt.Errorf("luna-forms: %w", err)
 		}
+	}
+	return nil
+}
+
+/* ---------------- a form's own JSON, for the form builder ---------------- */
+
+// RawForm gets a form as luna-forms keeps it (grapesjs-forms' JSON), so
+// that what the builder does not edit (limits, patterns, attributes)
+// stays when it saves.
+func (c *Client) RawForm(ctx context.Context, app, id string) (map[string]any, error) {
+	var f map[string]any
+	err := c.do(ctx, http.MethodGet, base(app)+"/forms/"+url.PathEscape(id), &f)
+	return f, err
+}
+
+// PutForm creates a form or replaces its schema (name, fields, settings,
+// attrs); luna-forms cleans it as it does the page editor's.
+func (c *Client) PutForm(ctx context.Context, app, id string, def map[string]any) error {
+	if !c.Configured() {
+		return ErrNotConfigured
+	}
+	body, err := json.Marshal(def)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.cfg.URL+base(app)+"/forms/"+url.PathEscape(id), bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.cfg.Token)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode >= 300 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(data, &e)
+		if e.Error == "" {
+			e.Error = http.StatusText(res.StatusCode)
+		}
+		return &Error{Status: res.StatusCode, Message: e.Error}
 	}
 	return nil
 }

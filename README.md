@@ -206,7 +206,22 @@ authorization code with PKCE (`app/studio`), one client (`luna-studio`):
 - `Authorization: Bearer lst_…` then opens `GET /studio/v1/me`, `GET /studio/v1/apps` and
   `/studio/v1/apps/{app}/pages/api/…`, `/studio/v1/apps/{app}/files/api/…`, `/studio/v1/apps/{app}/forms/api/…` — the editor's API and
   the files API above, the same handlers and allow-lists, the developer taken from the token (no
-  cookies, so no CSRF token). `POST /studio/revoke` signs the calling studio out.
+  cookies, so no CSRF token). The studio has what the person has: `/studio/v1/apps` lists their own
+  projects and the ones shared with them (directly or through a team) that are open in Templates,
+  Pages, Custom Fields, Files or Forms — `{id, name, owner, access: {templates: "view|edit|publish|manage", …}}` —
+  and a call is checked as the dashboard's own proxy checks it (reading view, saving edit,
+  publishing publish, deleting manage); a refused call is a 404 with `X-Luna-Denied: <level>`.
+  A member whose Pages is narrowed to some pages has `only: {pages: [ids]}` in the list, and the
+  data calls (`…/pages/api/content/…`) are refused whole for them (`X-Luna-Denied: scope`): the
+  dashboard's own Pages screens, which can tell one page's data from another's, are the way.
+  Files narrowed to some folders (`only: {files: [ids]}`): the files calls pass only when they name
+  a folder or a file inside them — `GET files?folder_id=…` (no `all`), `files/{id}…`, and
+  `POST uploads` whose JSON names `folder_id` or `replace_id`; a multipart `POST files`, a list
+  without a folder and `GET folders` are refused.
+  Forms narrowed to some forms (`only` is not sent for them; ask `forms/{id}`): the forms calls
+  pass for `info` and for `forms/{id}…` of a form inside; the list of forms and a new id are refused.
+  Scripting narrowed to some scripts: the script editor's calls (`…/scripts-api/{script}/…`) pass
+  for a script inside, and for the catalogue and the check of a graph, which are no script's. `POST /studio/revoke` signs the calling studio out.
 - Tokens are kept as SHA-256 in `studio_tokens` and live `DASHBOARD_STUDIO_TTL` (30 days) after
   their last use. *Studios* (`/studio/tokens`) lists the developer's signed-in studios, where
   they are signed out.
@@ -228,6 +243,92 @@ gets a free one (`logo (2).png`).
 The page editor's asset manager lists the application's public images and uploads new ones
 there (public), the same way. Both talk to `/apps/{app}/files/api/…`: the session cookie, the
 CSRF token in `X-CSRF-Token`; only listing, reading, uploading and completing pass.
+
+## Scripting
+
+**Scripting** in the sidebar is luna-scripts' front (`app/scriptsapi`, `LUNA_SCRIPTS_URL` with
+`LUNA_SCRIPTS_TOKEN`, luna-scripts' `SCRIPTS_DASHBOARD_TOKEN`). `/scripts` lists the scripts of
+every project (what starts them, status, the last run) and makes a new one; the dashboard names its
+owner — `dev:<the developer's id>`, the group its runs are queued under in luna-jobs — and no
+request of the browser can change it.
+
+**A forgotten password** (`/password/forgot`, `/password/reset/{token}`, `app/users/reset.go`,
+table `password_resets`). The form takes an email and always answers the same, whether there is
+such an account or not. For an account it makes a link that works once and for one hour (only the
+SHA-256 of its token is stored), three an hour for an account at most, and sends it from Luna's own
+mailbox through the mail API (`LUNA_MAIL_URL`; `POST /internal/v1/system/send` of `mail/api`), in
+the language of the page. With `APP_ENV=local` the link is also written to the log (a local stack's
+mail does not leave the machine): `docker compose logs luna-dashboard | findstr "password reset link"`.
+Setting the new password ends the account's other links and **signs the account out everywhere**
+(its sessions and refresh tokens are deleted). The vault's passphrase is not the login password and
+is not touched.
+
+**reCAPTCHA** (`app/recaptcha`, `partials/recaptcha.html`) guards the three public forms — log in,
+register, forgot password — once `RECAPTCHA_SITE_KEY` and `RECAPTCHA_SECRET_KEY` are set (one
+without the other stops the start). `RECAPTCHA_VERSION` is the kind of the keys: `v3` (default;
+Google scores the submission, under `RECAPTCHA_MIN_SCORE` = 0.5 or with another form's action it
+is refused) or `v2` (the checkbox). When Google cannot be asked the form is refused, not let
+through. The pages load Google's script only on these forms.
+
+**The accessibility widget and the carbon badge** are on the dashboard's own pages as on the sites
+it makes. The widget is the vendor's script (`A11Y_WIDGET`, `A11Y_REGION`, `A11Y_COLOR`,
+`A11Y_POSITION`, `A11Y_TOKEN`; `app/site`, partial `a11y`), the region a setting, never looked up by
+the visitor's address. The badge (`CO2_BADGE`; partial `co2`, `/assets/site/co2.js` =
+`resources/site/co2.js`, grapesjs-co2's standalone runtime — update it together with luna-pages'
+`app/render/runtime/co2.js`) is at the bottom: under the sidebar, in the public site's footer, under
+the guest forms. **Neither loads where a script from elsewhere could read a secret**: the vault's
+pages, the page that shows a new API key, the link of a new password (`secretPath`). The page and
+script editors are full-screen tools of their own and have neither.
+
+**Messages** (`/messages`, `/apps/{app}/messages`, `app/mailapi`, `LUNA_MAIL_URL` with
+`LUNA_MAIL_TOKEN`) is the mail of the developer's projects, kept by the stack's mail container and
+reached through its API (`mail/api` in the Luna repository; the dashboard stores nothing). Every
+project has a mailbox of its own, `<10 characters>@<the mail domain>`, made the first time the
+section (or a script's "Send email") asks for it. The section lists the projects with their
+addresses and unread counts; a project's page has the folders (Inbox, Sent, Drafts, Archive, Spam,
+Trash), search (the top bar), a letter with its files, reply / reply to all / forward, a form for a
+new letter with files (15 MB together) and drafts, marks, moving, deleting (to Trash, from Trash
+for good) and emptying Trash and Spam. Letters are written as text and go out under the project's
+name from the project's address. A developer reaches only the mailboxes of their own projects: the
+mailbox is looked up from the project of the path, never named by the browser. The sidebar shows
+the unread letters of the developer's projects (asked of the mail server at most once in 20 seconds
+for a developer, and again right after they read, move or delete something). Letters ticked in a
+folder are marked, moved or deleted together (`POST …/messages/bulk`, one request to the mail
+server). A letter can be written with formatting: a small editor (bold, italic, underline, lists,
+quote, link) whose markup is sent as the letter's HTML with its text beside it. **A letter's HTML
+never becomes markup of a dashboard page as it is**: a draft's goes to the write form as text and
+into the editor only through the page's `clean()` — parsed apart from the page, a short list of
+tags kept, every attribute dropped but a link's http(s) / mailto address; pasted markup goes the
+same way. **A letter's HTML is
+the sender's**: it is never put into a dashboard page — it is served as its own document
+(`…/{folder}/{uid}/html`) under `Content-Security-Policy: sandbox` without scripts, forms or the
+dashboard's origin, with nothing loaded from the network, shown in a sandboxed frame (the only
+dashboard URL that may be framed, and only by the dashboard). Pictures from the internet are loaded
+only when the reader asks (they tell the sender the letter was opened); pictures that came inside
+the letter are shown. Attachments are always downloads.
+
+**My queue** (`/scripts/queue`, `app/jobsapi`, `LUNA_JOBS_URL` with `LUNA_JOBS_TOKEN`, luna-jobs'
+`JOBS_DASHBOARD_TOKEN`) is that group in luna-jobs: what runs and what waits, in the order it will
+run (a job that waits for its time, not its turn, says until when), and on other tabs what failed,
+succeeded or was canceled. A developer sees and touches only their own group: a job of another
+group is a 404. "Cancel" on a job of a run cancels the run in luna-scripts (which takes the job out
+and marks the run); a job that has no run yet — a schedule's — is canceled in luna-jobs. "Run
+again" puts a failed job back; luna-scripts runs its run again, from its Wait if it had waited. The
+runs page of a script has "Run now" (the published version, before the developer's other jobs) and
+"Cancel" for queued and waiting runs.
+
+`/apps/{app}/scripts/{script}` is the script editor, a whole-window page: blueprintsjs with the flow
+plugin, built from luna-scripts' node catalogue (`resources/scripting/luna-scripting.js`, one file
+with a sha256 manifest, served at `/assets/scripting/…`; its source is `luna-scripts/editor`). Save
+(the draft, with the version it changes), Test run (the draft runs at once and every step shows what
+it got and gave), Activate / Pause, and a dialog for the name, time limit and attempts. With
+`?run={id}` the same page shows a run read-only: the steps coloured by how they ended.
+`/apps/{app}/scripts/{script}/runs` lists the runs.
+
+The editor calls `/apps/{app}/scripts-api/…` (session + CSRF header), which forwards only what an
+editor needs (`scriptsapi.Target`): the catalogue, validation, the open script, activate / pause,
+test and queued runs, runs and versions. Creating and deleting a script are forms of the dashboard.
+Deleting a project deletes its scripts.
 
 ## Vault
 

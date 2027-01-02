@@ -118,7 +118,7 @@ func NoIndex(next http.Handler) http.Handler {
 }
 
 // The dashboard's own pages, behind the sign-in: nothing for crawlers there.
-var privatePaths = []string{"/apps", "/pages", "/templates", "/forms", "/submissions", "/files", "/users", "/settings",
+var privatePaths = []string{"/apps", "/pages", "/templates", "/forms", "/submissions", "/fields", "/scripts", "/messages", "/teams", "/files", "/users", "/settings",
 	"/studio/", "/project", "/prefs", "/dashboard", "/logout", "/password", "/editor/", "/assets/editor/"}
 
 // Robots is /robots.txt.

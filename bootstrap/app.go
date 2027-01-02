@@ -18,8 +18,12 @@ import (
 	"luna-dashboard/app/editorbundle"
 	"luna-dashboard/app/filesapi"
 	"luna-dashboard/app/formsapi"
+	"luna-dashboard/app/jobsapi"
+	"luna-dashboard/app/mailapi"
 	"luna-dashboard/app/pagesapi"
 	"luna-dashboard/app/providers"
+	"luna-dashboard/app/recaptcha"
+	"luna-dashboard/app/scriptsapi"
 	"luna-dashboard/app/sessions"
 	"luna-dashboard/app/studio"
 	"luna-dashboard/app/users"
@@ -51,6 +55,10 @@ func NewApp(opts ...fullstack.Options) (*fullstack.App, error) {
 		&filesapi.Provider{},
 		&formsapi.Provider{},
 		&vaultapi.Provider{},
+		&scriptsapi.Provider{},
+		&jobsapi.Provider{},
+		&mailapi.Provider{},
+		&recaptcha.Provider{},
 		&studio.Provider{},
 		&admin.Provider{},
 		&auth.Provider{

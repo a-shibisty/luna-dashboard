@@ -23,8 +23,8 @@
     <td class="muted">{{with .LastUsedAt}}{{.Format "2006-01-02 15:04"}}{{else}}{{$.L.T "never"}}{{end}}</td>
     <td>
       {{if .Active}}
-      <form method="post" action="/apps/{{$.Application.PublicID}}/keys/{{.PublicID}}/regenerate">{{$.CSRFField}}<button>{{$.L.T "New secret"}}</button></form>
-      <form method="post" action="/apps/{{$.Application.PublicID}}/keys/{{.PublicID}}/revoke">{{$.CSRFField}}<button class="danger">{{$.L.T "Revoke"}}</button></form>
+      {{if $.Grants.Can $.Application.PublicID "settings" "manage"}}<form method="post" action="/apps/{{$.Application.PublicID}}/keys/{{.PublicID}}/regenerate">{{$.CSRFField}}<button>{{$.L.T "New secret"}}</button></form>
+      <form method="post" action="/apps/{{$.Application.PublicID}}/keys/{{.PublicID}}/revoke">{{$.CSRFField}}<button class="danger">{{$.L.T "Revoke"}}</button></form>{{end}}
       {{else}}<span class="muted">{{$.L.T "revoked %s" (.RevokedAt.Format "2006-01-02")}}</span>{{end}}
     </td>
   </tr>
@@ -45,13 +45,13 @@
     <input name="password_reset_url" type="url" value="{{.Form.PasswordResetURL}}" placeholder="https://app.example/reset-password">
     {{with .Errors}}{{template "error" index . "password_reset_url"}}{{end}}
   </label>
-  <button>{{.L.T "Save"}}</button>
+  {{if $.Grants.Can $.Application.PublicID "settings" "manage"}}<button>{{.L.T "Save"}}</button>{{end}}
 </form>
 
 <h2 class="danger">{{.L.T "Delete"}}</h2>
-<form method="post" action="/apps/{{.Application.PublicID}}/delete">
+{{if $.Grants.Owns $.Application.PublicID}}<form method="post" action="/apps/{{.Application.PublicID}}/delete">
   {{.CSRFField}}
   <p class="muted">{{.L.T "Deletes the application and all its keys; clients using them stop working within a minute."}}</p>
   <button class="danger">{{.L.T "Delete %s" .Application.Name}}</button>
-</form>
+</form>{{end}}
 {{end}}

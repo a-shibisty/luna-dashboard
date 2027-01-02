@@ -1,0 +1,73 @@
+{{define "title"}}{{.L.T "Site and SEO"}} · {{.Application.Name}} · {{.App}}{{end}}
+{{define "content"}}
+<p><a href="/settings?project={{.Application.PublicID}}">← {{.L.T "Settings"}}</a></p>
+<div class="page-head">
+  <div><h1>{{.L.T "Site and SEO"}} <span class="muted">· {{.Application.Name}}</span></h1>
+    <div class="sub">{{.L.T "What search engines and social networks are told about the site. A page's own values win; what a page leaves empty comes from here. The changes are live at once."}}</div></div>
+</div>
+{{if eq .Did "saved"}}<p class="alert info" role="status">{{.L.T "Saved."}}</p>{{end}}
+<form method="post" action="/apps/{{.Application.PublicID}}/site" class="card site-seo">
+  {{.CSRFField}}
+  <fieldset>
+    <legend>{{.L.T "The site"}}</legend>
+    <label>{{.L.T "Site name"}}
+      <input name="name" value="{{.Form.Name}}" maxlength="200" placeholder="{{.Application.Name}}">
+      {{with .Errors}}{{template "error" index . "name"}}{{end}}</label>
+    <label><span>{{.L.T "Address"}} <span class="muted">{{.L.T "for canonical links, the sitemap and pictures"}}</span></span>
+      <input name="url" value="{{.Form.URL}}" maxlength="500" placeholder="https://example.com" inputmode="url">
+      {{with .Errors}}{{template "error" index . "url"}}{{end}}</label>
+  </fieldset>
+  <fieldset>
+    <legend>{{.L.T "Titles and tags"}}</legend>
+    <label><span>{{.L.T "Title pattern"}} <span class="muted">{{.L.T "%s is the page's own title"}}</span></span>
+      <input name="title_template" id="title-template" value="{{.Form.TitleTemplate}}" maxlength="200" placeholder="%s — {{with .Form.Name}}{{.}}{{else}}{{.Application.Name}}{{end}}">
+      <span class="muted small">{{.L.T "The page “About us” gets the title:"}} <strong id="title-example">{{.Example}}</strong></span>
+      {{with .Errors}}{{template "error" index . "title_template"}}{{end}}</label>
+    <label><span>{{.L.T "Description"}} <span class="muted">{{.L.T "for pages without their own"}}</span></span>
+      <textarea name="description" rows="2" maxlength="500">{{.Form.Description}}</textarea>
+      {{with .Errors}}{{template "error" index . "description"}}{{end}}</label>
+    <label><span>{{.L.T "Keywords"}} <span class="muted">{{.L.T "for pages without their own; separated by commas"}}</span></span>
+      <input name="keywords" value="{{.Form.Keywords}}" maxlength="500">
+      {{with .Errors}}{{template "error" index . "keywords"}}{{end}}</label>
+  </fieldset>
+  <fieldset>
+    <legend>{{.L.T "Links in social networks (Open Graph)"}}</legend>
+    <label><span>{{.L.T "Picture for links"}} <span class="muted">{{.L.T "for pages without their own"}}</span></span>
+<span class="with-pick"><input id="site-image" name="image" value="{{.Form.Image}}" maxlength="2000" placeholder="https://…" inputmode="url"><a class="btn outlined pick-btn" data-pick-for="site-image" href="/apps/{{$.Application.PublicID}}/files?pick=image" title="{{$.L.T "Pick an image from the project's files"}}">{{icon "folder"}}{{$.L.T "Files"}}</a></span>
+      {{with .Errors}}{{template "error" index . "image"}}{{end}}</label>
+    <label><span>{{.L.T "X (Twitter) account"}} <span class="muted">{{.L.T "optional"}}</span></span>
+      <input name="twitter" value="{{.Form.Twitter}}" maxlength="50" placeholder="@mysite">
+      {{with .Errors}}{{template "error" index . "twitter"}}{{end}}</label>
+    <p class="muted small">{{.L.T "The site's name, the page's title and description go into the link's card by themselves."}}</p>
+  </fieldset>
+  <fieldset>
+    <legend>{{.L.T "Search engines"}}</legend>
+    <label class="check"><input type="radio" name="robots" value="open" {{if eq .Form.Robots "open"}}checked{{end}}>{{.L.T "Open: the site may be indexed"}}</label>
+    <label class="check"><input type="radio" name="robots" value="closed" {{if eq .Form.Robots "closed"}}checked{{end}}>{{.L.T "Closed: robots.txt forbids everything, no sitemap"}}</label>
+    {{if .Custom}}<label class="check"><input type="radio" name="robots" value="custom" {{if eq .Form.Robots "custom"}}checked{{end}}>{{.L.T "Its own robots.txt, written in the page editor"}}</label>{{end}}
+    {{with .Errors}}{{template "error" index . "robots"}}{{end}}
+  </fieldset>
+  <fieldset>
+    <legend>{{.L.T "Password in front of the site"}}</legend>
+    <p class="muted small">{{.L.T "While the site is being made: nobody sees a page without this login and password, and search engines are told to keep out. This is not the sign-in of the site's visitors."}}</p>
+    <label class="check"><input type="checkbox" name="locked" value="1" id="site-locked" {{if .Form.Locked}}checked{{end}}>{{.L.T "Close the site with a login and a password"}}</label>
+    <div class="lock-fields" id="lock-fields" {{if not .Form.Locked}}hidden{{end}}>
+      <label>{{.L.T "Login"}}
+        <input name="lock_login" value="{{.Form.LockLogin}}" maxlength="100" autocomplete="off" spellcheck="false" autocapitalize="off">
+        {{with .Errors}}{{template "error" index . "lock_login"}}{{end}}</label>
+      <label><span>{{.L.T "Password"}} {{if .Form.WasLocked}}<span class="muted">{{.L.T "leave empty to keep the current one"}}</span>{{end}}</span>
+        <input name="lock_password" type="password" maxlength="200" minlength="8" autocomplete="new-password">
+        {{with .Errors}}{{template "error" index . "lock_password"}}{{end}}</label>
+    </div>
+  </fieldset>
+  <div class="tools">{{if $.Grants.Can $.Application.PublicID "settings" "manage"}}<button>{{.L.T "Save"}}</button>{{end}}</div>
+</form>
+<script>
+(function () {
+  var locked = document.getElementById('site-locked'), lf = document.getElementById('lock-fields');
+  if (locked && lf) locked.addEventListener('change', function () { lf.hidden = !locked.checked; });
+  var t = document.getElementById('title-template'), e = document.getElementById('title-example');
+  if (t && e) t.addEventListener('input', function () { var v = t.value.indexOf('%s') >= 0 ? t.value : '%s'; e.textContent = v.replace('%s', {{.L.T "About us"}}); });
+})();
+</script>
+{{end}}

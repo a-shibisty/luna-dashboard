@@ -1,7 +1,7 @@
 {{define "title"}}{{.L.T "Register"}} · {{.App}}{{end}}
 {{define "content"}}
 <h1>{{.L.T "Register"}}</h1>
-<form class="card" method="post" action="/register">
+<form class="card" method="post" action="/register{{with .Redirect}}?redirect={{.}}{{end}}">
   {{.CSRFField}}
   <label>{{.L.T "Name"}}
     <input name="name" value="{{.Name}}" required autofocus autocomplete="name">
@@ -19,6 +19,7 @@
     <input name="password_confirmation" type="password" required autocomplete="new-password">
     {{with .Errors}}{{template "error" index . "password_confirmation"}}{{end}}
   </label>
+  {{template "recaptcha" (dict "R" .Recaptcha "Action" "register" "Errors" .Errors "L" .L)}}
   <button>{{.L.T "Register"}}</button>
 </form>
 <p>{{.L.T "Have an account?"}} <a href="/login">{{.L.T "Log in"}}</a>.</p>

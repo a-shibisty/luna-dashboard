@@ -1,0 +1,124 @@
+{{define "title"}}{{.L.T "New letter"}} · {{.Application.Name}} · {{.App}}{{end}}
+{{define "content"}}
+{{$base := printf "/apps/%s/messages" .Application.PublicID}}
+<p><a href="{{$base}}">← {{.L.T "Messages"}}</a></p>
+<h1>{{if eq .Form.Mode "reply"}}{{.L.T "Reply"}}{{else if eq .Form.Mode "forward"}}{{.L.T "Forward"}}{{else if eq .Form.Mode "draft"}}{{.L.T "Draft"}}{{else}}{{.L.T "New letter"}}{{end}}</h1>
+{{with .Message}}<p class="alert" role="alert">{{.}}</p>{{end}}
+<form class="card" method="post" action="{{$base}}/send" enctype="multipart/form-data">
+  {{.CSRFField}}
+  <input type="hidden" name="mode" value="{{.Form.Mode}}"><input type="hidden" name="folder" value="{{.Form.Folder}}"><input type="hidden" name="uid" value="{{.Form.UID}}">
+  <p class="muted">{{.L.T "From"}}: <strong>{{.Application.Name}}</strong> <code>{{.Box.Address}}</code></p>
+  <label><span>{{.L.T "To"}} <span class="muted">{{.L.T "addresses, with commas"}}</span></span>
+    <input name="to" value="{{.Form.To}}" maxlength="2000" {{if not .Form.To}}autofocus{{end}}>
+    {{with .Errors}}{{template "error" index . "to"}}{{end}}
+  </label>
+  <label><span>{{.L.T "Copy to"}}</span><input name="cc" value="{{.Form.Cc}}" maxlength="2000"></label>
+  <label><span>{{.L.T "Hidden copy to"}}</span><input name="bcc" value="{{.Form.Bcc}}" maxlength="2000"></label>
+  <label><span>{{.L.T "Subject line"}}</span>
+    <input name="subject" value="{{.Form.Subject}}" maxlength="300">
+    {{with .Errors}}{{template "error" index . "subject"}}{{end}}
+  </label>
+  <label id="rt-plain"><span>{{.L.T "Text"}}</span>
+    <textarea name="text" rows="14" {{if .Form.To}}autofocus{{end}}>{{.Form.Text}}</textarea>
+  </label>
+  {{/* The formatting editor. A letter's HTML never becomes markup of this page as it is: a draft's is kept
+       as text in #rt-source and goes into the editor only through clean() below — parsed apart from the page,
+       a short list of tags kept, every attribute but a link's address dropped. */}}
+  <div id="rt" hidden>
+    <span>{{.L.T "Text"}}</span>
+    <div class="rt-tools" role="toolbar" aria-label="{{.L.T "Formatting"}}">
+      <button type="button" class="text" data-cmd="bold" title="{{.L.T "Bold"}}"><b>B</b></button>
+      <button type="button" class="text" data-cmd="italic" title="{{.L.T "Italic"}}"><i>I</i></button>
+      <button type="button" class="text" data-cmd="underline" title="{{.L.T "Underline"}}"><u>U</u></button>
+      <button type="button" class="text" data-cmd="insertUnorderedList" title="{{.L.T "List"}}">•</button>
+      <button type="button" class="text" data-cmd="insertOrderedList" title="{{.L.T "Numbered list"}}">1.</button>
+      <button type="button" class="text" data-cmd="quote" title="{{.L.T "Quote"}}">❝</button>
+      <button type="button" class="text" data-cmd="link" title="{{.L.T "Link"}}" data-ask="{{.L.T "Link address"}}">{{.L.T "Link"}}</button>
+      <button type="button" class="text" data-cmd="removeFormat" title="{{.L.T "Clear the formatting"}}">⌫</button>
+    </div>
+    <div class="rt-body" id="rt-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="{{.L.T "Text"}}"></div>
+  </div>
+  <input type="hidden" name="html" id="rt-html">
+  <textarea id="rt-source" hidden>{{.Form.HTML}}</textarea>
+  <p><button type="button" class="text" id="rt-toggle" data-on="{{.L.T "Formatting"}}" data-off="{{.L.T "Plain text"}}">{{.L.T "Formatting"}}</button></p>
+  {{with .Form.Keep}}<fieldset>
+    <legend>{{$.L.T "Files of the letter"}}</legend>
+    {{range .}}<label><input type="checkbox" name="keep" value="{{.Index}}" {{if .Checked}}checked{{end}}> <span>{{.Name}} <span class="muted">{{size .Size $.L}}</span></span></label>{{end}}
+  </fieldset>{{end}}
+  <label><span>{{.L.T "Attach files"}} <span class="muted">{{.L.T "up to %s together" .MaxFiles}}</span></span>
+    <input type="file" name="file" multiple>
+  </label>
+  <div class="tools">{{if $.Grants.Can $.Application.PublicID "messages" "publish"}}<button name="do" value="send">{{.L.T "Send"}}</button>{{end}} <button class="text" name="do" value="draft" formnovalidate>{{.L.T "Save as a draft"}}</button></div>
+</form>
+<script>
+(function () {
+  var form = document.querySelector('form.card'), plain = document.getElementById('rt-plain'), area = plain.querySelector('textarea');
+  var box = document.getElementById('rt'), body = document.getElementById('rt-body'), out = document.getElementById('rt-html');
+  var toggle = document.getElementById('rt-toggle'), source = document.getElementById('rt-source'), rich = false;
+  var KEEP = { P: 1, BR: 1, DIV: 1, B: 1, STRONG: 1, I: 1, EM: 1, U: 1, A: 1, UL: 1, OL: 1, LI: 1, BLOCKQUOTE: 1, H1: 1, H2: 1, H3: 1, SPAN: 1, PRE: 1 };
+  var DROP = { SCRIPT: 1, STYLE: 1, IFRAME: 1, OBJECT: 1, EMBED: 1, TEMPLATE: 1, NOSCRIPT: 1, HEAD: 1, TITLE: 1, SVG: 1, MATH: 1, FORM: 1, INPUT: 1, TEXTAREA: 1, SELECT: 1, BUTTON: 1, LINK: 1, META: 1 };
+  // clean copies markup into a fragment of this page: what is not on the short list loses its tag and
+  // keeps its words, what could run or load something is dropped whole, and no attribute survives but
+  // the address of a link to the web or to an email.
+  function clean(html) {
+    var doc = new DOMParser().parseFromString('<body>' + html, 'text/html'), frag = document.createDocumentFragment();
+    (function copy(from, to, depth) {
+      if (depth > 40) return;
+      from.childNodes.forEach(function (n) {
+        if (n.nodeType === 3) { to.appendChild(document.createTextNode(n.nodeValue)); return; }
+        if (n.nodeType !== 1) return;
+        var tag = n.tagName.toUpperCase();
+        if (DROP[tag]) return;
+        if (!KEEP[tag]) { copy(n, to, depth + 1); return; }
+        var el = document.createElement(tag === 'SPAN' ? 'span' : tag.toLowerCase());
+        if (tag === 'A') {
+          var href = (n.getAttribute('href') || '').trim();
+          if (/^(https?:\/\/|mailto:)/i.test(href)) { el.setAttribute('href', href); el.setAttribute('rel', 'noopener noreferrer'); }
+        }
+        copy(n, el, depth + 1);
+        to.appendChild(el);
+      });
+    })(doc.body, frag, 0);
+    return frag;
+  }
+  function fromText(text) {
+    var frag = document.createDocumentFragment();
+    text.split('\n').forEach(function (line, i) { if (i) frag.appendChild(document.createElement('br')); frag.appendChild(document.createTextNode(line)); });
+    return frag;
+  }
+  function set(on, first) {
+    if (on) {
+      body.replaceChildren(first && source.value.trim() ? clean(source.value) : fromText(area.value));
+    } else if (!first) {
+      area.value = body.innerText;
+    }
+    rich = on; box.hidden = !on; plain.hidden = on; toggle.textContent = on ? toggle.dataset.off : toggle.dataset.on;
+    if (on && !first) body.focus();
+  }
+  toggle.addEventListener('click', function () { set(!rich, false); });
+  box.querySelector('.rt-tools').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-cmd]'); if (!b) return;
+    var cmd = b.dataset.cmd; body.focus();
+    if (cmd === 'link') {
+      var url = window.prompt(b.dataset.ask, 'https://');
+      if (url && /^(https?:\/\/|mailto:)/i.test(url.trim())) document.execCommand('createLink', false, url.trim());
+    } else if (cmd === 'quote') document.execCommand('formatBlock', false, 'blockquote');
+    else document.execCommand(cmd, false, null);
+  });
+  // What is pasted goes through the same list.
+  body.addEventListener('paste', function (e) {
+    var data = e.clipboardData; if (!data) return;
+    e.preventDefault();
+    var html = data.getData('text/html'), frag = html ? clean(html) : fromText(data.getData('text/plain'));
+    var sel = window.getSelection(); if (!sel.rangeCount) return;
+    var range = sel.getRangeAt(0); range.deleteContents(); range.insertNode(frag); range.collapse(false);
+  });
+  form.addEventListener('submit', function () {
+    if (!rich) { out.value = ''; return; }
+    var holder = document.createElement('div'); holder.appendChild(clean(body.innerHTML));
+    out.value = holder.innerHTML; area.value = body.innerText;
+  });
+  if (source.value.trim()) set(true, true);
+})();
+</script>
+{{end}}

@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>…</title></head>
+<body>
+<script>
+try { parent.postMessage('luna:done', location.origin); } catch (e) {}
+if (window.top === window.self) location.replace({{.List}});
+</script>
+<noscript><a href="{{.List}}">←</a></noscript>
+</body>
+</html>

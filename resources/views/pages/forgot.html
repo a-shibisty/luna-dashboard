@@ -1,0 +1,20 @@
+{{define "title"}}{{.L.T "Forgot your password?"}} · {{.App}}{{end}}
+{{define "content"}}
+<h1>{{.L.T "Forgot your password?"}}</h1>
+{{if .Sent}}
+<p class="alert info" role="status">{{.L.T "If there is an account with this email, a letter with a link to set a new password is on its way. The link works for one hour."}}</p>
+<p><a href="/login">← {{.L.T "Log in"}}</a></p>
+{{else}}
+<form class="card" method="post" action="/password/forgot">
+  {{.CSRFField}}
+  <p class="muted">{{.L.T "Enter the email of your account: we will send a link to set a new password."}}</p>
+  <label>{{.L.T "Email"}}
+    <input name="email" type="email" value="{{.Email}}" required autofocus autocomplete="username">
+    {{with .Errors}}{{template "error" index . "email"}}{{end}}
+  </label>
+  {{template "recaptcha" (dict "R" .Recaptcha "Action" "forgot" "Errors" .Errors "L" .L)}}
+  <button>{{.L.T "Send the link"}}</button>
+</form>
+<p><a href="/login">← {{.L.T "Log in"}}</a></p>
+{{end}}
+{{end}}

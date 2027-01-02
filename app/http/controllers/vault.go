@@ -284,6 +284,8 @@ var vaultNotices = map[string]string{
 	"deleted":   "Deleted.",
 	"saved":     "Saved.",
 	"restored":  "The version is restored as the newest one.",
+	"scripts":   "Scripts of this project may now use the secret by its name.",
+	"noscripts": "Scripts can no longer use the secret.",
 	"locked":    "The vault is locked.",
 	"unlocked":  "Unlocked.",
 	"changed":   "The passphrase is changed.",
@@ -933,7 +935,46 @@ func (h Vault) secretPage(c *web.Ctx, status int, a *models.Application, v vault
 		"Application": a, "Vault": v, "Secret": s, "Values": valueRows(s.Fields), "Form": f, "Errors": errs, "Versions": versions, "Status": st,
 		"Kinds": secretKinds, "Self": secretHome(a, v.ID, s.ID), "VaultURL": vaultHome(a, v.ID), "Kind": kindOf(s.Kind),
 		"CSRFToken": auth.CSRFToken(c), "Done": vaultNotice(c.Query("done")),
+		"ForScripts": s.For("scripts"), "ScriptsHost": scriptsHost(s.URL), "Sealed": v.Kind == "sealed",
 	}))
+}
+
+// scriptsHost is where scripts may send a secret: the host of its address
+// ("" when the address is not an http(s) one — then scripts cannot use it).
+func scriptsHost(address string) string {
+	u, err := url.Parse(strings.TrimSpace(address))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return ""
+	}
+	return strings.ToLower(u.Host)
+}
+
+// SetServices is the owner's switch on a secret's page: whether scripts of
+// the project may use the secret by its name. Nobody gets to see the
+// value by it: a script names the secret, luna-scripts takes the value
+// when it sends the request, and only to the host of the secret's address.
+func (h Vault) SetServices(c *web.Ctx) error {
+	cl, a, act, err := h.current(c)
+	if err != nil {
+		return err
+	}
+	self := secretHome(a, c.Param("vault"), c.Param("secret"))
+	services, done := []string{}, "noscripts"
+	if c.R.FormValue("scripts") == "1" {
+		services, done = []string{"scripts"}, "scripts"
+	}
+	if _, err := cl.SetServices(c.Context(), act, a.PublicID, c.Param("vault"), c.Param("secret"), services); err != nil {
+		var ve *vaultapi.Error
+		if errors.As(err, &ve) && ve.Status == http.StatusUnprocessableEntity {
+			for _, msgs := range ve.Fields {
+				if len(msgs) > 0 {
+					return web.Error(http.StatusUnprocessableEntity, msgs[0])
+				}
+			}
+		}
+		return h.fail(c, err, self)
+	}
+	return c.Redirect(http.StatusSeeOther, self+"?done="+done)
 }
 
 // UpdateSecret saves the edit form (If-Match: the version it showed).

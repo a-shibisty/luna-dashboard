@@ -6,8 +6,10 @@ import "orm"
 // app): what its API keys belong to.
 type Application struct {
 	orm.BaseModel
-	PublicID         string `db:"public_id"` // uuid, the app_id other services see
-	UserID           int64  `db:"user_id"`   // the owner
+	PublicID string `db:"public_id"` // uuid, the app_id other services see
+	UserID   int64  `db:"user_id"`   // the owner
+	// TeamID is the team the project belongs to as well, if any.
+	TeamID           *int64 `db:"team_id"`
 	Name             string `db:"name"`
 	PasswordResetURL string `db:"password_reset_url"` // where luna-auth's reset emails link to
 	orm.Timestamps

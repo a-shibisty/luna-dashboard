@@ -7,25 +7,25 @@
 
 {{/* The filters: the project, then the section's own (block "list-filters"). */}}
 {{define "list-filters-open"}}
-<form class="filters" method="get" action="{{.ResetURL}}">
+<form class="filters" method="get" action="{{.ResetURL}}" {{if or .Pager.NextURL .Pager.PrevURL .More .Q}}data-more{{end}}>
   {{icon "filter_list"}}
-  {{if not .Single}}<label class="sr">{{.L.T "Project"}}
-    <select name="project" aria-label="{{.L.T "Project"}}">{{range .ProjectOptions}}<option value="{{.Value}}" {{if .Selected}}selected{{end}}>{{.Title}}</option>{{end}}</select></label>{{end}}
-  {{if .Q}}<input type="hidden" name="q" value="{{.Q}}">{{end}}
+  <label class="f search"><span>{{.L.T "Quick search"}}</span><input type="search" name="q" value="{{.Q}}" data-live {{if .Q}}data-refocus{{end}} placeholder="{{.L.T "Type to filter"}}…" autocomplete="off"></label>
+  {{if .InOptions}}<label class="f"><span>{{.L.T "Search in"}}</span><select name="in" data-live-in>{{range .InOptions}}<option value="{{.Value}}" {{if .Selected}}selected{{end}}>{{.Title}}</option>{{end}}</select></label>{{end}}
+  {{if not .Single}}<label class="f"><span>{{.L.T "Project"}}</span><select name="project">{{range .ProjectOptions}}<option value="{{.Value}}" {{if .Selected}}selected{{end}}>{{.Title}}</option>{{end}}</select></label>{{end}}
   {{if .Sort}}<input type="hidden" name="sort" value="{{.Sort}}">{{if .Desc}}<input type="hidden" name="dir" value="desc">{{end}}{{end}}
 {{end}}
 
 {{define "list-filters-close"}}
   <noscript><button class="outlined">{{.L.T "Apply"}}</button></noscript>
-  {{if .Q}}<span class="chip">{{icon "search"}}{{.Q}} <a href="{{.ResetURL}}" aria-label="{{.L.T "Clear the search"}}" title="{{.L.T "Clear the search"}}">×</a></span>{{end}}
-  <span class="count">{{.L.N .Pager.Total "row"}}</span>
+  {{if .Filtering}}<a class="chip" href="{{.ResetURL}}{{with .Filtered}}?project={{.PublicID}}{{end}}" title="{{.L.T "Clear the search and the filters"}}">{{icon "close"}}{{.L.T "Reset"}}</a>{{end}}
+  <span class="count" data-count>{{.L.N .Pager.Total "row"}}</span>
 </form>
 {{end}}
 
-{{define "select"}}<select name="{{.name}}" aria-label="{{.label}}">{{range .options}}<option value="{{.Value}}" {{if .Selected}}selected{{end}}>{{.Title}}</option>{{end}}</select>{{end}}
+{{define "select"}}<label class="f"><span>{{.label}}</span><select name="{{.name}}">{{range .options}}<option value="{{.Value}}" {{if .Selected}}selected{{end}}>{{.Title}}</option>{{end}}</select></label>{{end}}
 
 {{define "list-head"}}
-<thead><tr>{{range .Cols}}<th class="{{.Class}}" {{if .On}}aria-sort="{{if .Desc}}descending{{else}}ascending{{end}}"{{end}}>{{if .URL}}<a class="sort{{if .On}} on{{end}}{{if .Desc}} desc{{end}}" href="{{.URL}}">{{.Title}}{{icon "arrow_upward"}}</a>{{else}}{{.Title}}{{end}}</th>{{end}}</tr></thead>
+<thead><tr>{{range .Cols}}{{if eq .Class "tick"}}<th class="tick"><input type="checkbox" id="pick-all" aria-label="{{$.L.T "Select all"}}" title="{{$.L.T "Select all"}}"></th>{{else}}<th class="{{.Class}}" {{if .On}}aria-sort="{{if .Desc}}descending{{else}}ascending{{end}}"{{end}}>{{if .URL}}<a class="sort{{if .On}} on{{end}}{{if .Desc}} desc{{end}}" href="{{.URL}}">{{.Title}}{{icon "arrow_upward"}}</a>{{else}}{{.Title}}{{end}}</th>{{end}}{{end}}</tr></thead>
 {{end}}
 
 {{define "list-pager"}}
@@ -52,3 +52,83 @@
   <p><button type="button" data-dialog="new-project">{{icon "add"}}{{.L.T "New project"}}</button></p>
 </div>
 {{end}}
+
+{{/* The bar of a list's bulk actions: what is done to the ticked rows. The
+     ticks are in the rows (form="list-bulk"), so the rows' own small forms
+     (a quick delete) stay valid HTML. */}}
+{{define "list-bulk"}}{{with .Bulk}}
+{{if .Shown}}<p class="alert {{if not .Failed}}info{{end}}" role="status">{{if .Done}}{{$.L.T "Done: %d." .Done}} {{end}}{{if .Failed}}{{$.L.T "Not done: %d (gone already, or not allowed for that row)." .Failed}}{{end}}{{if not (or .Done .Failed)}}{{$.L.T "Tick the rows first."}}{{end}}</p>{{end}}
+<form method="post" action="/bulk/{{.List}}" id="list-bulk" class="bulk" hidden
+  data-none="{{$.L.T "Tick the rows first."}}" data-delete="{{$.L.T "Delete the ticked rows? This cannot be undone."}}">
+  {{$.CSRFField}}<input type="hidden" name="back" value="{{.Back}}">
+  <span class="muted" id="list-bulk-count" data-words="{{$.L.T "Ticked:"}}"></span>
+  <select name="action" aria-label="{{$.L.T "With the ticked:"}}">{{range .Actions}}<option value="{{.Value}}">{{.Title}}</option>{{end}}</select>
+  <button class="text">{{$.L.T "Apply"}}</button>
+</form>
+{{end}}{{end}}
+
+{{/* A row's tick: dict "app" "id" "label". */}}
+{{define "row-tick"}}<td class="tick"><input type="checkbox" data-pick name="item" value="{{.app}}|{{.id}}" form="list-bulk" aria-label="{{.label}}"></td>{{end}}
+
+{{/* A row's quick delete, asked first: dict "root" "list" "app" "id" "ask". */}}
+{{define "row-delete"}}{{if .root.Grants.Can .app .list "manage"}}<form class="inline" method="post" action="/bulk/{{.list}}" data-confirm="{{.ask}}">{{.root.CSRFField}}<input type="hidden" name="item" value="{{.app}}|{{.id}}"><input type="hidden" name="action" value="delete"><input type="hidden" name="back" value="{{.root.Bulk.Back}}"><button class="icon-btn small" title="{{.root.L.T "Delete"}}" aria-label="{{.root.L.T "Delete"}}">{{icon "delete"}}</button></form>{{end}}{{end}}
+
+{{/* Who sees a file or what a folder holds: dict "v" (public, private, mixed, "") "L" ["unset" true: say "not set" for ""]. */}}
+{{define "access-chip"}}{{if eq .v "public"}}<span class="chip access public" title="{{.L.T "Public: anyone with the link sees it"}}">{{icon "public"}}{{.L.T "Public"}}</span>{{else if eq .v "private"}}<span class="chip access private" title="{{.L.T "Private: only through links that expire"}}">{{icon "lock"}}{{.L.T "Private"}}</span>{{else if eq .v "mixed"}}<span class="chip access mixed" title="{{.L.T "Some files are public, some private"}}">{{icon "lock_open"}}{{.L.T "Mixed"}}</span>{{else if .unset}}<span class="chip access">{{.L.T "not set"}}</span>{{else}}<span class="muted" title="{{.L.T "No files inside"}}">—</span>{{end}}{{end}}
+
+{{/* An invitation's link with its QR code, shown once after it is made:
+     dict "c" (InviteCard) "L". */}}
+{{define "invite-card"}}{{$L := .L}}{{with .c}}
+<section class="card invite-card" id="invite-card" aria-labelledby="invite-card-title">
+  <div class="invite-qr" id="invite-qr">{{.QR}}</div>
+  <div class="invite-link">
+    <h2 id="invite-card-title">{{$L.T "The invitation for %s" .Email}}</h2>
+    <p>{{if .Letter}}{{$L.T "A letter with this link is sent."}}{{else}}{{$L.T "No letter is sent: pass the link or the code on yourself."}}{{end}} {{$L.T "You can also send the link or the QR code in a private message. It works a week and only for this email: the person signs in or registers with it."}}</p>
+    <label>{{$L.T "Link"}}<span class="with-pick"><input id="invite-url" readonly value="{{.Link}}" onfocus="this.select()"><button type="button" class="outlined" data-copy="{{.Link}}" data-copied="{{$L.T "Copied"}}">{{$L.T "Copy"}}</button></span></label>
+    <p class="tools">
+      <button type="button" id="invite-share" hidden data-title="{{.ShareTitle}}" data-text="{{.ShareText}}">{{icon "public"}}{{$L.T "Share"}}</button>
+      <button type="button" class="outlined" id="invite-png" data-name="{{.FileName}}">{{icon "download"}}{{$L.T "Download the QR code"}}</button>
+    </p>
+    <p class="muted small">{{$L.T "The link is shown this once and is not kept. Later, the QR button of the invitation below makes a new one (the old link then stops working)."}}</p>
+  </div>
+</section>
+<script>
+(function () {
+  var box = document.getElementById('invite-qr'), svg = box && box.querySelector('svg');
+  var url = document.getElementById('invite-url').value, share = document.getElementById('invite-share'), png = document.getElementById('invite-png');
+  // The code as a PNG (messengers take pictures, not SVG): drawn on a canvas.
+  function picture() {
+    return new Promise(function (ok, no) {
+      if (!svg) { no(new Error('no code')); return; }
+      var img = new Image(), side = 720;
+      img.onload = function () {
+        var c = document.createElement('canvas'); c.width = c.height = side;
+        var g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.fillStyle = '#fff'; g.fillRect(0, 0, side, side); g.drawImage(img, 0, 0, side, side);
+        c.toBlob(function (b) { b ? ok(b) : no(new Error('no picture')); }, 'image/png');
+      };
+      img.onerror = function () { no(new Error('no picture')); };
+      img.src = 'data:image/svg+xml;base64,' + btoa(new XMLSerializer().serializeToString(svg));
+    });
+  }
+  if (!svg) png.hidden = true;
+  png.addEventListener('click', function () {
+    picture().then(function (b) {
+      var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = png.getAttribute('data-name').replace(/[^\w.\- ]+/g, '_');
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    });
+  });
+  // The system's sharing (a phone's messengers): the picture with the link
+  // where files can be shared, else the link alone.
+  if (navigator.share) {
+    share.hidden = false;
+    share.addEventListener('click', function () {
+      var data = { title: share.getAttribute('data-title'), text: share.getAttribute('data-text'), url: url };
+      picture().then(function (b) {
+        var f = new File([b], 'luna-invite.png', { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [f] })) data.files = [f];
+      }, function () {}).then(function () { return navigator.share(data); }).catch(function () {});
+    });
+  }
+})();
+</script>
+{{end}}{{end}}

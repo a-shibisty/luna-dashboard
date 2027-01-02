@@ -1,6 +1,7 @@
 {{define "title"}}{{.L.T "Log in"}} · {{.App}}{{end}}
 {{define "content"}}
 <h1>{{.L.T "Log in"}}</h1>
+{{if .Reset}}<p class="alert info" role="status">{{.L.T "The new password is set. Log in with it."}}</p>{{end}}
 <form class="card" method="post" action="/login{{with .Redirect}}?redirect={{.}}{{end}}">
   {{.CSRFField}}
   <label>{{.L.T "Email"}}
@@ -12,7 +13,9 @@
     {{with .Errors}}{{template "error" index . "password"}}{{end}}
   </label>
   <label class="check"><input type="checkbox" name="remember" value="1" {{if .Remember}}checked{{end}}> <span>{{.L.T "Remember me"}} <span class="muted">{{.L.T "(30 days on this device)"}}</span></span></label>
+  {{template "recaptcha" (dict "R" .Recaptcha "Action" "login" "Errors" .Errors "L" .L)}}
   <button>{{.L.T "Log in"}}</button>
 </form>
+<p><a href="/password/forgot">{{.L.T "Forgot your password?"}}</a></p>
 <p>{{.L.T "No account?"}} <a href="/register">{{.L.T "Register"}}</a>.</p>
 {{end}}

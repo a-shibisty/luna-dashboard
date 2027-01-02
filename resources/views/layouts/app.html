@@ -28,6 +28,12 @@
   {{template "consent" .}}
   {{template "script" .}}
 </body>
+{{else if and .Me .Framed}}
+<body class="framed">
+  <main id="main">{{block "content" .}}{{end}}</main>
+  {{template "frame-dialog" .}}
+  {{template "script" .}}
+</body>
 {{else if .Me}}
 <body class="shell{{if .Mini}} mini{{end}}">
   {{template "brand" .}}
@@ -35,6 +41,7 @@
   {{template "sidebar" .}}
   <main id="main">{{if .EnteredBy}}<p class="alert info" role="status">{{.L.T "You are in the account of %s as the administrator %s. Your changes are real." .Me.Email .EnteredBy}}</p>{{end}}{{block "content" .}}{{end}}</main>
   {{template "project-dialog" .}}
+  {{template "frame-dialog" .}}
   {{template "consent" .}}
   {{template "script" .}}
 </body>
@@ -43,11 +50,20 @@
   {{template "guestbar" .}}
   <main id="main">{{block "content" .}}{{end}}</main>
   <p class="muted" style="text-align:center"><a href="{{lp .Lang "/terms"}}">{{.L.T "Terms of service"}}</a> · <a href="{{lp .Lang "/privacy"}}">{{.L.T "Privacy policy"}}</a></p>
+  <footer class="guestfoot">{{template "co2" .}}</footer>
   {{template "consent" .}}
   {{template "script" .}}
 </body>
 {{end}}
 </html>{{end}}
+
+{{/* The dialog of the popups over a list and of the file picker; its frame
+     is made when one opens. */}}
+{{define "frame-dialog"}}
+  <dialog id="frame-dialog" class="frame-dialog" aria-labelledby="frame-dialog-title">
+    <header><h2 id="frame-dialog-title"></h2><button type="button" class="icon-btn" data-close aria-label="{{.L.T "Close"}}" title="{{.L.T "Close"}}">{{icon "close"}}</button></header>
+  </dialog>
+{{end}}
 
 {{/* The top-left corner: the logo and the sidebar's collapse arrow. */}}
 {{define "brand"}}
@@ -113,7 +129,7 @@
       <div class="menu" role="menu" hidden>
         <a role="menuitemradio" aria-checked="{{if .Project}}false{{else}}true{{end}}" href="/project?id=&amp;back={{.Back}}">{{icon "workspaces"}}{{.L.T "All projects"}}</a>
         {{if .Projects}}<hr>{{end}}
-        {{range .Projects}}<a role="menuitemradio" aria-checked="{{if and $.Project (eq .PublicID $.Project.PublicID)}}true{{else}}false{{end}}" href="/project?id={{.PublicID}}&amp;back={{$.Back}}"><span class="dot small">{{initial .Name}}</span>{{.Name}}</a>{{end}}
+        {{range .Projects}}<a role="menuitemradio" aria-checked="{{if and $.Project (eq .PublicID $.Project.PublicID)}}true{{else}}false{{end}}" href="/project?id={{.PublicID}}&amp;back={{$.Back}}"><span class="dot small">{{initial .Name}}</span>{{.Name}}{{if index $.SharedProjects .PublicID}} <span class="chip shared" title="{{$.L.T "Shared with you"}}">{{$.L.T "shared"}}</span>{{end}}</a>{{end}}
         <hr>
         <a role="menuitem" href="/apps">{{icon "settings"}}{{.L.T "Manage projects"}}</a>
       </div>
@@ -121,11 +137,12 @@
     <button type="button" class="icon-btn add" data-dialog="new-project" aria-label="{{.L.T "New project"}}" title="{{.L.T "New project"}}">{{icon "add"}}</button>
   </div>
   <ul class="nav">
-    {{range .Sections}}<li><a href="{{.Path}}" class="{{if .Active}}active{{end}}" {{if .Active}}aria-current="page"{{end}} title="{{.Title}}">{{icon .Icon}}<span class="label">{{.Title}}</span></a></li>{{end}}
+    {{range .Sections}}<li><a href="{{.Path}}" class="{{if .Active}}active{{end}}" {{if .Active}}aria-current="page"{{end}} title="{{.Title}}">{{icon .Icon}}<span class="label">{{.Title}}</span>{{if and (eq .Path "/messages") $.MailUnseen}}<span class="nav-badge" title="{{$.L.T "Unread letters: %d" $.MailUnseen}}">{{$.MailUnseen}}</span>{{end}}</a></li>{{end}}
   </ul>
   <div class="sidebar-foot">
     <a href="/settings" title="{{.L.T "Settings"}}">{{icon "settings"}}<span class="label">{{.L.T "Settings"}}</span></a>
     <form method="post" action="/logout">{{.CSRFField}}<button title="{{.L.T "Log out"}}">{{icon "logout"}}<span class="label">{{.L.T "Log out"}}</span></button></form>
+    {{template "co2" .}}
     <div class="version" title="luna-dashboard {{version}}">{{version}}</div>
   </div>
 </nav>
@@ -156,7 +173,7 @@
 </header>
 {{end}}
 
-{{define "script"}}
+{{define "script"}}{{template "a11y" .}}{{template "co2-script" .}}
 <script>
 (function () {
   var doc = document, body = doc.body;
@@ -186,6 +203,122 @@
     // A click on the dialog's backdrop closes it.
     if (e.target.tagName === 'DIALOG') e.target.close();
   });
+  // A popup over a list: <a data-frame="Title" href="…"> opens its page in
+  // the dialog's frame (without JavaScript it is a plain link to the page).
+  // Closing the popup loads the list again when something was sent in it.
+  (function () {
+    var dlg = doc.getElementById('frame-dialog');
+    if (!dlg || !dlg.showModal) return;
+    // The frame is made when a popup opens (pages without popups have none).
+    // A picker (<a data-pick-for="input's id" href="…/files?pick=image">)
+    // is the same popup: the file chosen in it fills the input, and the
+    // page under it is never loaded again (its form may be half filled).
+    var frame = null, title = dlg.querySelector('h2'), loads = 0, target = null, picking = false;
+    doc.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('a[data-frame], a[data-pick-for]');
+      if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+      e.preventDefault();
+      var u = new URL(a.href, location.href);
+      u.searchParams.set('frame', '1');
+      target = a.hasAttribute('data-pick-for') ? doc.getElementById(a.getAttribute('data-pick-for')) : null;
+      picking = !!target;
+      title.textContent = a.getAttribute('data-frame') || a.title || a.textContent.trim();
+      if (frame) frame.remove();
+      frame = doc.createElement('iframe');
+      frame.name = 'luna-popup'; frame.title = title.textContent;
+      loads = 0;
+      frame.src = u.pathname + u.search;
+      dlg.appendChild(frame);
+      dlg.showModal();
+    });
+    dlg.addEventListener('close', function () {
+      var changed = loads > 1 && !picking; // "close" comes after the pick cleared its target
+      if (frame) { frame.remove(); frame = null; }
+      target = null;
+      if (changed) location.reload();
+    });
+    window.addEventListener('message', function (e) {
+      if (!frame || e.origin !== location.origin || e.source !== frame.contentWindow) return;
+      // Every page of the popup says it loaded: the second one means a
+      // link was followed or a form was sent in it.
+      if (e.data === 'luna:loaded') loads++;
+      if (e.data === 'luna:done') { loads = 2; dlg.close(); }
+      if (target && e.data && e.data.luna === 'pick' && typeof e.data.url === 'string' && /^https?:\/\//.test(e.data.url)) {
+        target.value = e.data.url;
+        // A file field's name (the input next to it), when it says nothing yet.
+        var named = doc.getElementById(target.id + '-name');
+        if (named && !named.value && typeof e.data.name === 'string') named.value = e.data.name.slice(0, 255);
+        target.dispatchEvent(new Event('input', { bubbles: true })); target.dispatchEvent(new Event('change', { bubbles: true }));
+        dlg.close(); target = null;
+      }
+    });
+  })();
+  // Inside a popup: its own links and forms stay in it (frame=1), the
+  // rest open over the whole window.
+  if (body.classList.contains('framed')) {
+    try { if (window.parent !== window) window.parent.postMessage('luna:loaded', location.origin); } catch (e) {}
+    var own = /^\/apps\/[^\/]+\/(fields|pages\/entries|files)(\/|$)/;
+    // The picker: the file browser in a popup. Its folders stay a picker;
+    // a click on a file gives the file's address to the page that asked.
+    var pick = new URLSearchParams(location.search).get('pick'), note = doc.getElementById('pick-note');
+    doc.querySelectorAll('a[href]').forEach(function (a) {
+      if (a.target === '_blank' || a.getAttribute('href').charAt(0) === '#' || a.hasAttribute('data-pick-for')) return;
+      var u = new URL(a.href, location.href);
+      if (u.origin === location.origin && own.test(u.pathname)) {
+        u.searchParams.set('frame', '1');
+        if (pick && /\/files$/.test(u.pathname)) u.searchParams.set('pick', pick);
+        a.href = u.pathname + u.search + u.hash;
+      } else a.target = '_top';
+    });
+    if (pick) doc.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('a[data-pick-name]');
+      if (!a) return;
+      e.preventDefault();
+      var url = a.getAttribute('data-pick-url');
+      if (pick === 'image' && !a.getAttribute('data-pick-image')) { window.alert(note.getAttribute('data-not-image')); return; }
+      if (!url) { window.alert(note.getAttribute('data-private')); return; }
+      window.parent.postMessage({ luna: 'pick', url: url, name: a.getAttribute('data-pick-name') }, location.origin);
+    });
+    doc.querySelectorAll('form').forEach(function (f) {
+      // getAttribute: a field named "action" hides the form's own property.
+      var u = new URL(f.getAttribute('action') || location.href, location.href);
+      if (u.origin === location.origin && (own.test(u.pathname) || /^\/bulk\//.test(u.pathname))) {
+        if (!f.elements.frame && own.test(u.pathname)) {
+          var i = doc.createElement('input'); i.type = 'hidden'; i.name = 'frame'; i.value = '1'; f.appendChild(i);
+          if (pick && (f.getAttribute('method') || 'get').toLowerCase() === 'get') { var k = doc.createElement('input'); k.type = 'hidden'; k.name = 'pick'; k.value = pick; f.appendChild(k); }
+        }
+      } else f.setAttribute('target', '_top');
+    });
+  }
+  // A list's ticks and its bar of bulk actions (partials/list.html).
+  (function () {
+    var bar = doc.getElementById('list-bulk'), all = doc.getElementById('pick-all');
+    if (!bar) return;
+    var picks = function () { return doc.querySelectorAll('input[data-pick]'); };
+    var count = doc.getElementById('list-bulk-count');
+    var show = function () {
+      var n = 0, total = 0;
+      picks().forEach(function (p) { total++; if (p.checked) n++; });
+      bar.hidden = n === 0;
+      if (count) count.textContent = count.getAttribute('data-words') + ' ' + n;
+      if (all) { all.checked = total > 0 && n === total; all.indeterminate = n > 0 && n < total; }
+    };
+    doc.addEventListener('change', function (e) {
+      if (e.target === all) picks().forEach(function (p) { p.checked = all.checked; });
+      if (e.target === all || (e.target.matches && e.target.matches('input[data-pick]'))) show();
+    });
+    bar.addEventListener('submit', function (e) {
+      var n = 0; picks().forEach(function (p) { if (p.checked) n++; });
+      if (!n) { e.preventDefault(); window.alert(bar.getAttribute('data-none')); return; }
+      if (bar.elements.action.value === 'delete' && !window.confirm(bar.getAttribute('data-delete') + ' (' + n + ')')) e.preventDefault();
+    });
+    show();
+  })();
+  // A form that asks first: <form data-confirm="Delete …?">.
+  doc.addEventListener('submit', function (e) {
+    var q = e.target.getAttribute && e.target.getAttribute('data-confirm');
+    if (q && !window.confirm(q)) e.preventDefault();
+  });
   doc.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') closeMenus();
     // "/" focuses the search, as on MUI's site.
@@ -202,26 +335,54 @@
     col.setAttribute('aria-expanded', String(!mini));
     doc.cookie = 'luna_sidebar=' + (mini ? 'mini' : 'full') + ';path=/;max-age=31536000;samesite=lax';
   });
-  // Live search: rows of the page's tables that do not match hide while typing;
-  // Enter searches on the server (every page of the list).
-  var live = doc.querySelector('input[data-live]');
-  var tables = doc.querySelectorAll('table[data-search]');
-  if (live && tables.length) {
-    var filter = function () {
-      var q = live.value.trim().toLowerCase();
+  // Quick search: while typing, the rows of the page's tables that do not
+  // match hide (every word, anywhere in the row or in the column chosen in
+  // "Search in": cells marked data-f). A list with more rows than the page
+  // shows asks the server after a pause; Enter always does.
+  (function () {
+    var inputs = [].slice.call(doc.querySelectorAll('input[data-live]'));
+    var tables = doc.querySelectorAll('table[data-search]');
+    if (!inputs.length || !tables.length) return;
+    var bar = doc.querySelector('form.filters input[data-live]');
+    var form = bar && bar.form, inSel = form && form.querySelector('[data-live-in]');
+    var count = form && form.querySelector('[data-count]'), words = count ? count.textContent : '';
+    var text = function (tr, key) {
+      var cells = key ? tr.querySelectorAll('[data-f~="' + key + '"]') : [];
+      if (!cells.length) return tr.textContent;
+      return [].map.call(cells, function (c) { return c.textContent; }).join(' ');
+    };
+    var filter = function (value) {
+      var q = value.trim().toLowerCase().split(/\s+/).filter(Boolean), key = inSel ? inSel.value : '';
+      var total = 0, shownAll = 0;
       tables.forEach(function (t) {
         var shown = 0;
-        t.querySelectorAll('tbody tr:not(.none)').forEach(function (tr) {
-          var hit = !q || tr.textContent.toLowerCase().indexOf(q) !== -1;
-          tr.hidden = !hit;
+        t.querySelectorAll('tbody tr:not(.none):not(.group)').forEach(function (tr) {
+          var hay = text(tr, key).toLowerCase();
+          var hit = q.every(function (w) { return hay.indexOf(w) !== -1; });
+          tr.hidden = !hit; total++;
           if (hit) shown++;
         });
+        shownAll += shown;
         var none = t.querySelector('tr.none');
         if (none) none.hidden = shown !== 0;
       });
+      if (count && !form.hasAttribute('data-more')) count.textContent = q.length ? shownAll + ' / ' + total : words;
     };
-    live.addEventListener('input', filter);
-  }
+    var timer = 0;
+    inputs.forEach(function (input) {
+      input.addEventListener('input', function () {
+        inputs.forEach(function (o) { if (o !== input) o.value = input.value; });
+        filter(input.value);
+        clearTimeout(timer);
+        if (form && form.hasAttribute('data-more') && !form.hasAttribute('onsubmit')) timer = setTimeout(function () { form.submit(); }, 700);
+      });
+    });
+    if (inSel) inSel.addEventListener('change', function () {
+      if (form.hasAttribute('data-more') && bar.value.trim()) form.submit(); else filter(bar.value);
+    });
+    // After the server searched, typing goes on where it stopped.
+    if (bar && bar.hasAttribute('data-refocus')) { bar.focus(); try { bar.setSelectionRange(bar.value.length, bar.value.length); } catch (e) {} }
+  })();
   // A select whose options carry data-action sets its form's action (a form
   // for a project picked in it).
   doc.querySelectorAll('select[data-action]').forEach(function (s) {
@@ -229,7 +390,7 @@
     s.addEventListener('change', set); set();
   });
   // Filters: a change submits their form.
-  doc.querySelectorAll('form.filters select').forEach(function (s) {
+  doc.querySelectorAll('form.filters select:not([data-live-in])').forEach(function (s) {
     s.addEventListener('change', function () { s.form.submit(); });
   });
   // Copy buttons.

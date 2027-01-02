@@ -1,0 +1,45 @@
+{{define "title"}}{{.L.T "Files"}} · {{.App}}{{end}}
+{{define "content"}}
+<div class="page-head">
+  <div><h1>{{.L.T "Files"}}</h1><div class="sub">{{.L.T "Every project keeps its files in its own folder; inside, they lie in folders by where they came from: Assets (the page editor), Form uploads, and the folders you make."}}</div></div>
+  <div class="tools"><a class="btn outlined" href="/files?all=1">{{icon "view_list"}}{{.L.T "All files as one list"}}</a></div>
+</div>
+{{if not .Projects}}{{template "no-projects" .}}{{else}}
+{{template "list-problems" .}}
+<form class="search" method="get" action="/files">
+  <input type="hidden" name="all" value="1">
+  <input name="q" placeholder="{{.L.T "Search by name in every project"}}" aria-label="{{.L.T "Search"}}">
+  <button>{{.L.T "Search"}}</button>
+</form>
+<div class="files-bar">
+  <span class="muted small">{{.L.N (len .Rows) "project"}}</span>
+  <span class="view-switch" role="group" aria-label="{{.L.T "View"}}">
+    <a class="icon-btn small {{if eq .View "table"}}on{{end}}" href="/files?view=table" title="{{.L.T "Table"}}" aria-label="{{.L.T "Table"}}" {{if eq .View "table"}}aria-current="true"{{end}}>{{icon "view_list"}}</a>
+    <a class="icon-btn small {{if eq .View "grid"}}on{{end}}" href="/files?view=grid" title="{{.L.T "Explorer"}}" aria-label="{{.L.T "Explorer"}}" {{if eq .View "grid"}}aria-current="true"{{end}}>{{icon "grid_view"}}</a>
+  </span>
+</div>
+{{if eq .View "grid"}}
+<ul class="tiles" aria-label="{{.L.T "Projects"}}">
+  {{range .Rows}}
+  <li><a class="tile" href="/apps/{{.Project.PublicID}}/files" title="{{.Project.Name}}">
+    <span class="tile-pic"><span class="kind folder">{{icon "folder"}}</span></span>
+    <span class="tile-name">{{.Project.Name}}</span>
+    <span class="tile-meta"><span class="muted small">{{if .Known}}{{$.L.N .Files "file"}} · {{size .Used $.L}}{{else}}—{{end}}</span></span>
+  </a></li>
+  {{end}}
+</ul>
+{{else}}
+<div class="table-wrap"><table class="files tree-files">
+  <tr><th>{{.L.T "Project"}}</th><th>{{.L.T "Files"}}</th><th>{{.L.T "Size"}}</th><th>{{.L.T "Storage used"}}</th></tr>
+  {{range .Rows}}
+  <tr>
+    <td><span class="tree-cell" style="--depth: 0"><span class="twist">{{icon "chevron_right"}}</span><span class="kind folder small">{{icon "folder"}}</span><a href="/apps/{{.Project.PublicID}}/files"><strong>{{.Project.Name}}</strong></a></span></td>
+    <td>{{if .Known}}{{.Files}}{{else}}<span class="muted">—</span>{{end}}</td>
+    <td class="muted">{{if .Known}}{{size .Used $.L}}{{else}}—{{end}}</td>
+    <td class="muted">{{if and .Known .Limit}}{{$.L.T "%s of %s used" (size .Used $.L) (size .Limit $.L)}}{{else}}—{{end}}</td>
+  </tr>
+  {{end}}
+</table></div>
+{{end}}
+{{end}}
+{{end}}

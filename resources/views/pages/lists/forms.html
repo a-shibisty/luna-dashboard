@@ -2,17 +2,21 @@
 {{define "content"}}
 <div class="page-head">
   <div><h1>{{.L.T "Forms"}}</h1><div class="sub">{{if .Project}}{{.L.T "The forms of %s's site and what visitors sent through them." .Project.Name}}{{else}}{{.L.T "The forms of every project's site and what visitors sent through them."}}{{end}}</div></div>
+  <div class="tools">{{if not (.Grants.Any "forms" "edit")}}{{else if .Project}}<a class="btn" href="/apps/{{.Project.PublicID}}/form/new">{{icon "add"}}{{.L.T "New form"}}</a>{{else if .ListProjects}}<button type="button" data-dialog="new-form">{{icon "add"}}{{.L.T "New form"}}</button>{{end}}</div>
 </div>
+{{if eq .Did "deleted"}}<p class="alert info" role="status">{{.L.T "Deleted."}}</p>{{end}}
 {{if not .Projects}}{{template "no-projects" .}}{{else}}
 {{template "list-problems" .}}
 <div class="data">
   {{template "list-filters-open" .}}
   {{template "list-filters-close" .}}
+  {{template "list-bulk" .}}
   <div class="table-wrap"><table class="forms" data-search>
     {{template "list-head" .}}
     <tbody>
     {{range .Rows}}
     <tr>
+      {{template "row-tick" (dict "app" .Project.PublicID "id" .ID "label" .Name)}}
       <td class="name"><a href="/apps/{{.Project.PublicID}}/submissions/{{.ID}}">{{.Name}}</a></td>
       <td class="muted">{{.FieldNames}}</td>
       <td>{{if .Submissions}}{{.Submissions}}{{else}}<span class="muted">0</span>{{end}}</td>
@@ -20,14 +24,29 @@
       <td>{{template "project-chip" .Project}}</td>
       <td class="actions"><span class="row-actions">
         {{if .Submissions}}<a class="icon-btn small" href="/apps/{{.Project.PublicID}}/submissions/{{.ID}}/export" download title="{{$.L.T "Download CSV"}}" aria-label="{{$.L.T "Download CSV"}}">{{icon "download"}}</a>{{end}}
-        <a class="icon-btn small" href="/apps/{{.Project.PublicID}}/pages" title="{{$.L.T "Edit in the editor"}}" aria-label="{{$.L.T "Edit in the editor"}}">{{icon "edit"}}</a>
+        <a class="icon-btn small" href="/apps/{{.Project.PublicID}}/form/{{.ID}}" title="{{$.L.T "Edit"}}" aria-label="{{$.L.T "Edit"}}">{{icon "edit"}}</a>
+        {{if .Submissions}}{{template "row-delete" (dict "root" $ "list" "forms" "app" .Project.PublicID "id" .ID "ask" ($.L.T "Delete the form “%s” with everything visitors sent through it?" .Name))}}{{else}}{{template "row-delete" (dict "root" $ "list" "forms" "app" .Project.PublicID "id" .ID "ask" ($.L.T "Delete the form “%s”?" .Name))}}{{end}}
       </span></td>
     </tr>
     {{end}}
-    <tr class="none" {{if .Rows}}hidden{{end}}><td colspan="{{len .Cols}}">{{if or .Filtering .Rows}}{{.L.T "Nothing matches."}}{{else}}{{.L.T "No forms yet. Add one in the page editor: Forms in the blocks."}}{{end}}</td></tr>
+    <tr class="none" {{if .Rows}}hidden{{end}}><td colspan="{{len .Cols}}">{{if or .Filtering .Rows}}{{.L.T "Nothing matches."}}{{else}}{{.L.T "No forms yet. Make one here, then put it on a page in the page editor: Forms in the blocks."}}{{end}}</td></tr>
     </tbody>
   </table></div>
   {{template "list-pager" .}}
 </div>
+<dialog id="new-form" aria-labelledby="new-form-title">
+  <form method="get" action="" class="dialog-form" id="new-form-form">
+    <h2 id="new-form-title">{{.L.T "New form"}}</h2>
+    <label>{{.L.T "Project"}}
+      <select id="new-form-project" required>{{range .ListProjects}}<option value="/apps/{{.PublicID}}/form/new">{{.Name}}</option>{{end}}</select></label>
+    <div class="dialog-actions"><button type="button" class="text" data-close>{{.L.T "Cancel"}}</button><button>{{.L.T "Continue"}}</button></div>
+  </form>
+</dialog>
+<script>
+(function () {
+  var f = document.getElementById('new-form-form');
+  if (f) f.addEventListener('submit', function (e) { e.preventDefault(); location.href = document.getElementById('new-form-project').value; });
+})();
+</script>
 {{end}}
 {{end}}

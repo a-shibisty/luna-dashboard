@@ -25,11 +25,18 @@ type EditorFile struct {
 	Source  string `json:"source"`
 	SHA256  string `json:"sha256"`
 	data    []byte
+	dir     string // "editor" unless set
 }
 
 // URL is where the dashboard serves the file; the hash in the query makes
 // a new version a new URL, so the browser may keep the old one forever.
-func (f EditorFile) URL() string { return "/assets/editor/" + f.File + "?v=" + f.SHA256[:12] }
+func (f EditorFile) URL() string {
+	dir := f.dir
+	if dir == "" {
+		dir = "editor"
+	}
+	return "/assets/" + dir + "/" + f.File + "?v=" + f.SHA256[:12]
+}
 
 var bundle struct {
 	once   sync.Once
@@ -169,6 +176,45 @@ func readBundle(fsys fs.FS) (map[string]*EditorFile, *bundleManifest, error) {
 	return out, &m, nil
 }
 
+// scripting is the script editor's bundle (resources/scripting): blueprintsjs
+// with the flow plugin and the page's logic in one file, built in
+// luna-scripts/editor. Its manifest is checked like the page editor's.
+var scripting struct {
+	once  sync.Once
+	files map[string]*EditorFile
+	err   error
+}
+
+// ScriptingBundle reads the script editor's bundle and checks every file
+// against its manifest.json.
+func ScriptingBundle() (map[string]*EditorFile, error) {
+	scripting.once.Do(func() {
+		scripting.files, _, scripting.err = readBundle(resources.Scripting)
+		if scripting.err == nil {
+			if _, ok := scripting.files["luna-scripting.js"]; !ok {
+				scripting.err = fmt.Errorf("scripting bundle: no luna-scripting.js (see resources/scripting/README.md)")
+			}
+			for _, f := range scripting.files {
+				f.dir = "scripting"
+			}
+		}
+	})
+	return scripting.files, scripting.err
+}
+
+// ScriptingAsset serves a file of the script editor's bundle.
+func ScriptingAsset(c *web.Ctx) error {
+	files, err := ScriptingBundle()
+	if err != nil {
+		return err
+	}
+	f, ok := files[c.Param("file")]
+	if !ok {
+		return web.ErrNotFound
+	}
+	return serveBundleFile(c, f)
+}
+
 // EditorAsset serves a file of the editor's bundle: immutable for a year
 // when asked for by its hash (?v=), five minutes otherwise.
 func EditorAsset(c *web.Ctx) error {
@@ -180,6 +226,11 @@ func EditorAsset(c *web.Ctx) error {
 	if !ok {
 		return web.ErrNotFound
 	}
+	return serveBundleFile(c, f)
+}
+
+func serveBundleFile(c *web.Ctx, f *EditorFile) error {
+	var err error
 	h := c.W.Header()
 	tag := `"` + f.SHA256[:32] + `"`
 	h.Set("ETag", tag)
@@ -208,5 +259,55 @@ func EditorAsset(c *web.Ctx) error {
 	if c.R.Method != http.MethodHead {
 		_, err = c.W.Write(f.data)
 	}
+	return err
+}
+
+// The dashboard's own scripts (resources/site): co2.js is the carbon
+// badge. Each is read once and named with its hash, so a new version is a
+// new address.
+var siteScripts = map[string]*struct {
+	once sync.Once
+	data []byte
+	hash string
+}{"co2.js": {}}
+
+func siteScript(name string) ([]byte, string, bool) {
+	s, ok := siteScripts[name]
+	if !ok {
+		return nil, "", false
+	}
+	s.once.Do(func() {
+		s.data, _ = fs.ReadFile(resources.Site, name)
+		sum := sha256.Sum256(s.data)
+		s.hash = hex.EncodeToString(sum[:])
+	})
+	return s.data, s.hash, true
+}
+
+// SiteScriptSrc is the address of one of those scripts, with its hash.
+func SiteScriptSrc(name string) string {
+	_, hash, _ := siteScript(name)
+	return "/assets/site/" + name + "?v=" + hash[:12]
+}
+
+// Co2Src is the address of the carbon badge's script, with its hash.
+func Co2Src() string { return SiteScriptSrc("co2.js") }
+
+// SiteAsset serves the dashboard's own scripts (co2.js).
+func SiteAsset(c *web.Ctx) error {
+	data, hash, ok := siteScript(c.Param("file"))
+	if !ok {
+		return web.ErrNotFound
+	}
+	h := c.W.Header()
+	h.Set("Content-Type", "text/javascript; charset=utf-8")
+	h.Set("ETag", `"`+hash[:32]+`"`)
+	if c.Query("v") == hash[:12] {
+		h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		h.Set("Cache-Control", "public, max-age=300")
+	}
+	c.W.WriteHeader(http.StatusOK)
+	_, err := c.W.Write(data)
 	return err
 }

@@ -1,0 +1,39 @@
+{{define "title"}}{{.Page.Name}} · {{.Application.Name}} · {{.App}}{{end}}
+{{define "content"}}
+{{if not .Framed}}<p><a href="/pages?project={{.Application.PublicID}}">← {{.L.T "Pages of %s" .Application.Name}}</a></p>{{end}}
+<h1>{{.Page.Name}}</h1>
+<p class="muted"><code>{{pagePath .Page.Slug}}</code> · <span class="badge">{{.L.T .Page.Status}}</span>
+  · <a href="{{.PagesURL}}/preview?id={{.Page.ID}}" target="_blank" rel="noopener">{{.L.T "Preview"}}</a>
+{{if .Grants.Can .Application.PublicID "templates" "view"}}  · <a href="{{.PagesURL}}?open={{.Page.ID}}">{{.L.T "Edit in the page editor"}}</a>{{end}}</p>
+<p class="alert info">{{.L.T "What search engines and social networks are told about this page. It is also the default of the pages filled in through its fields: one without a title, description, keywords or picture of its own takes these."}}{{if .Records}} {{.L.T "Such pages now: %d." .Records}}{{end}} {{.L.T "%s in the title stands for the page's name: “%s — Blog”." "%s" "%s"}}</p>
+{{if eq .Did "draft"}}<p class="alert info" role="status">{{.L.T "The draft is saved."}}</p>{{end}}
+{{if eq .Did "published"}}<p class="alert info" role="status">{{if eq .Page.Status "published"}}{{.L.T "Saved and published."}}{{else}}{{.L.T "Saved. The page is not published yet: the values go live with it."}}{{end}}</p>{{end}}
+{{with .Errors}}<p class="error">{{$.L.T "Check the fields marked below."}}</p>{{end}}
+<form class="entry" method="post" action="{{.URL}}">
+  {{.CSRFField}}
+  <input type="hidden" name="seo" value="1">
+  {{if .Only}}<input type="hidden" name="only" value="seo">{{end}}
+  {{with .SEO}}
+  <fieldset class="seo">
+    <legend>{{$.L.T "Search engines and social networks"}} <span class="muted">{{$.L.T "what is empty comes from the site's settings"}}</span></legend>
+    <label><span>{{$.L.T "Title in search results"}} <span class="muted">{{$.L.T "the page's name when empty"}}</span></span>
+      <input name="seo_title" value="{{.Title}}" maxlength="200">
+      {{with $.Errors}}{{template "error" index . "seo_title"}}{{end}}</label>
+    <label>{{$.L.T "Description"}}
+      <textarea name="seo_description" rows="2" maxlength="500">{{.Description}}</textarea>
+      {{with $.Errors}}{{template "error" index . "seo_description"}}{{end}}</label>
+    <label><span>{{$.L.T "Keywords"}} <span class="muted">{{$.L.T "separated by commas"}}</span></span>
+      <input name="seo_keywords" value="{{.Keywords}}" maxlength="500">
+      {{with $.Errors}}{{template "error" index . "seo_keywords"}}{{end}}</label>
+    <label><span>{{$.L.T "Picture for links"}} <span class="muted">{{$.L.T "shown when the page is shared (Open Graph)"}}</span></span>
+<span class="with-pick"><input id="seo-image" name="seo_image" value="{{.Image}}" maxlength="2000" placeholder="https://…" inputmode="url"><a class="btn outlined pick-btn" data-pick-for="seo-image" href="/apps/{{$.Application.PublicID}}/files?pick=image" title="{{$.L.T "Pick an image from the project's files"}}">{{icon "folder"}}{{$.L.T "Files"}}</a></span>
+      {{with $.Errors}}{{template "error" index . "seo_image"}}{{end}}</label>
+    <label class="check"><input type="checkbox" name="seo_noindex" value="1" {{if .Noindex}}checked{{end}}>{{$.L.T "Hide this page from search engines"}}</label>
+  </fieldset>
+  {{end}}
+  <p class="actions">
+    {{if .Grants.Can .Application.PublicID "pages" "edit"}}<button>{{.L.T "Save draft"}}</button>{{else}}<span class="muted">{{.L.T "You can look, not change: your role in this project has no editing here."}}</span>{{end}}
+    {{if .Grants.Can .Application.PublicID "pages" "publish"}}<button formaction="{{.URL}}/publish">{{.L.T "Save and publish"}}</button>{{end}}
+  </p>
+</form>
+{{end}}

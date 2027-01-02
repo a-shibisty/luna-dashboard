@@ -1,10 +1,13 @@
 package controllers
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -148,6 +151,14 @@ func (h Files) index(c *web.Ctx, status int, errs validation.Errors, message str
 	if n < 1 {
 		n = 1
 	}
+	// Files narrowed to some folders: they are this person's top level.
+	sc, err := h.scope(c, cl, a)
+	if err != nil {
+		return err
+	}
+	if sc != nil && folder != "" && !sc.has(folder) {
+		return web.ErrNotFound
+	}
 	var path []filesapi.Folder
 	if folder != "" {
 		path, err = cl.Path(ctx, a.PublicID, folder)
@@ -157,9 +168,17 @@ func (h Files) index(c *web.Ctx, status int, errs validation.Errors, message str
 		if err != nil {
 			return h.unavailable(c, a, err)
 		}
+		// What is above the given folder is not shown.
+		for sc != nil && len(path) > 0 && !sc.has(path[0].ID) {
+			path = path[1:]
+		}
 	}
 	var folders []filesapi.Folder
-	if q == "" {
+	switch {
+	case q != "":
+	case sc != nil && folder == "":
+		folders = sc.top()
+	default:
 		if folders, err = cl.Folders(ctx, a.PublicID, folder); err != nil {
 			return h.unavailable(c, a, err)
 		}
@@ -176,6 +195,20 @@ func (h Files) index(c *web.Ctx, status int, errs validation.Errors, message str
 	if err != nil {
 		return h.unavailable(c, a, err)
 	}
+	if sc != nil {
+		all = sc.folders
+		// At the top nothing lies for this person but the folders; a search
+		// there goes over the project, so only what is inside is kept.
+		if folder == "" {
+			kept := list.Data[:0:0]
+			for _, f := range list.Data {
+				if q != "" && sc.hasFile(f) {
+					kept = append(kept, f)
+				}
+			}
+			list.Data, list.Total = kept, len(kept)
+		}
+	}
 	last := (list.Total + filesPerPage - 1) / filesPerPage
 	if last < 1 {
 		last = 1
@@ -190,12 +223,19 @@ func (h Files) index(c *web.Ctx, status int, errs validation.Errors, message str
 		}
 		return filesURL(a) + "?" + v.Encode()
 	}
+	view := filesView(c)
+	items := fileItems(ctx, cl, a.PublicID, list.Data, 0)
 	data := map[string]any{
 		"Application": a, "URL": filesURL(a), "Folder": folder, "Path": path, "Query": q,
 		"Folders": folders, "Files": list, "Usage": usage, "Page": n, "LastPage": last,
-		"Moves": folderOptions(all, ""), "Errors": errs, "Message": message,
+		"View": view, "Items": items, "Rows": tableRows(folderTree(all, path, folders), items, folder == ""),
+		"KindTitles": KindTitles,
+		"Moves":      folderOptions(all, ""), "Errors": errs, "Message": message,
 		"MaxUpload": cl.MaxUpload(), "CSRFToken": auth.CSRFToken(c),
 		"Done": doneNotice(c.Query("done")), "UploadWords": uploadWords(locale.Detect(c.R)),
+		// Narrowed: uploads go through the dashboard's form route, which
+		// reads the folder; Locked: the top, where nothing can be added.
+		"Narrowed": sc != nil, "Locked": sc != nil && folder == "",
 	}
 	if len(path) > 0 {
 		data["Current"] = path[len(path)-1]
@@ -212,7 +252,100 @@ func (h Files) index(c *web.Ctx, status int, errs validation.Errors, message str
 	if n < last {
 		data["NextURL"] = link(n + 1)
 	}
+	// The browser as the picker of a file (a popup of a form): pick=image
+	// offers images only. Tiles show more at a glance, so they are the
+	// picker's view unless one was asked for.
+	if pick := c.Query("pick"); pick == "image" || pick == "file" {
+		data["Pick"] = pick
+		if c.Query("view") == "" {
+			data["View"] = "grid"
+		}
+	}
 	return c.HTML(status, "pages/apps/files/index", page(h.App, c, data))
+}
+
+// AssetsFolder is the top folder the page editor's uploads go to: files
+// lie in folders by where they came from (Assets, Form uploads, …).
+const AssetsFolder = "Assets"
+
+// intoAssets gives an upload that names no folder at all the Assets
+// folder (made, public for new files, when it is not there yet). The page
+// editor's asset manager sends no "folder_id"; the dashboard's own
+// uploader always sends one (null at the top), so it is not touched. On
+// any trouble the upload goes on as it was sent.
+func (h Files) intoAssets(c *web.Ctx, cl *filesapi.Client, a *models.Application) {
+	if !strings.HasPrefix(c.R.Header.Get("Content-Type"), "application/json") || c.R.Body == nil {
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(c.R.Body, 64<<10+1))
+	restore := func(b []byte) {
+		c.R.Body = io.NopCloser(io.MultiReader(bytes.NewReader(b), c.R.Body))
+		if c.R.ContentLength >= 0 {
+			c.R.ContentLength += int64(len(b) - len(raw))
+			c.R.Header.Set("Content-Length", strconv.FormatInt(c.R.ContentLength, 10))
+		}
+	}
+	if err != nil || len(raw) > 64<<10 {
+		restore(raw)
+		return
+	}
+	var meta map[string]json.RawMessage
+	if json.Unmarshal(raw, &meta) != nil || meta == nil {
+		restore(raw)
+		return
+	}
+	if _, named := meta["folder_id"]; named {
+		restore(raw)
+		return
+	}
+	id, err := originFolder(c.Context(), cl, a.PublicID, AssetsFolder, "public")
+	if err != nil {
+		h.App.Log.Warn("files: the Assets folder", "app", a.PublicID, "error", err)
+		restore(raw)
+		return
+	}
+	meta["folder_id"], _ = json.Marshal(id)
+	out, err := json.Marshal(meta)
+	if err != nil {
+		restore(raw)
+		return
+	}
+	restore(out)
+}
+
+// MailFolder is the top folder letters' attachments are saved into.
+const MailFolder = "Mail"
+
+// originFolder finds a project's top folder by its name (where files of
+// one origin lie), or makes it with the access its new files get.
+func originFolder(ctx context.Context, cl *filesapi.Client, app, name, visibility string) (string, error) {
+	find := func() (string, error) {
+		top, err := cl.Folders(ctx, app, "")
+		if err != nil {
+			return "", err
+		}
+		for _, f := range top {
+			if f.Name == name {
+				return f.ID, nil
+			}
+		}
+		return "", nil
+	}
+	if id, err := find(); err != nil || id != "" {
+		return id, err
+	}
+	f, err := cl.CreateFolder(ctx, app, "", name)
+	if err != nil {
+		// Made meanwhile by another upload of the same batch.
+		if id, ferr := find(); ferr == nil && id != "" {
+			return id, nil
+		}
+		return "", err
+	}
+	if _, err := cl.UpdateFolder(ctx, app, f.ID, filesapi.FolderPatch{Visibility: &visibility}); err != nil {
+		return f.ID, nil // the folder is there; its word for new files is not
+	}
+	return f.ID, nil
 }
 
 // uploadMessages are luna-files' answers the upload script may show.
@@ -286,6 +419,11 @@ func (h Files) CreateFolder(c *web.Ctx) error {
 		}
 		return err
 	}
+	if sc, err := h.scope(c, cl, a); err != nil {
+		return err
+	} else if !sc.has(in.FolderID) {
+		return web.ErrNotFound
+	}
 	f, err := cl.CreateFolder(c.Context(), a.PublicID, in.FolderID, strings.TrimSpace(in.Name))
 	if errs, msg, ok := problem(err); ok {
 		return h.index(c, http.StatusUnprocessableEntity, errs, msg)
@@ -304,6 +442,13 @@ func (h Files) UpdateFolder(c *web.Ctx) error {
 		return err
 	}
 	id := c.Param("folder")
+	sc, err := h.scope(c, cl, a)
+	if err != nil {
+		return err
+	}
+	if !sc.has(id) {
+		return web.ErrNotFound
+	}
 	p := filesapi.FolderPatch{}
 	if name := strings.TrimSpace(c.R.PostFormValue("name")); name != "" {
 		p.Name = &name
@@ -312,7 +457,18 @@ func (h Files) UpdateFolder(c *web.Ctx) error {
 		if to == "root" {
 			to = ""
 		}
+		if !sc.has(to) {
+			return web.ErrNotFound // not out of the folders one has
+		}
 		p.ParentID = &to
+	}
+	// The folder's access: "keep" leaves it, "none" takes its word back.
+	switch v := c.R.PostFormValue("visibility"); v {
+	case "public", "private":
+		p.Visibility, p.Apply = &v, c.R.PostFormValue("apply") != ""
+	case "none":
+		empty := ""
+		p.Visibility = &empty
 	}
 	_, err = cl.UpdateFolder(c.Context(), a.PublicID, id, p)
 	if errors.Is(err, filesapi.ErrNotFound) {
@@ -320,10 +476,17 @@ func (h Files) UpdateFolder(c *web.Ctx) error {
 	}
 	if errs, msg, ok := problem(err); ok {
 		c.R.PostForm.Set("folder_id", id) // back to the folder
+		if c.R.PostFormValue("to") == "list" {
+			c.R.PostForm.Set("folder_id", c.R.PostFormValue("open"))
+		}
 		return h.index(c, http.StatusUnprocessableEntity, errs, msg)
 	}
 	if err != nil {
 		return h.unavailable(c, a, err)
+	}
+	// From the browser's menu (to=list): back to the folder that was open.
+	if c.R.PostFormValue("to") == "list" {
+		return c.Redirect(http.StatusSeeOther, back(a, c.R.PostFormValue("open"), "saved"))
 	}
 	return c.Redirect(http.StatusSeeOther, back(a, id, "saved"))
 }
@@ -336,6 +499,11 @@ func (h Files) DeleteFolder(c *web.Ctx) error {
 		return err
 	}
 	id := c.Param("folder")
+	if sc, err := h.scope(c, cl, a); err != nil {
+		return err
+	} else if !sc.has(id) {
+		return web.ErrNotFound
+	}
 	path, err := cl.Path(c.Context(), a.PublicID, id)
 	if errors.Is(err, filesapi.ErrNotFound) {
 		return web.ErrNotFound
@@ -376,6 +544,11 @@ func (h Files) Upload(c *web.Ctx) error {
 		}
 	}
 	folder := c.R.PostFormValue("folder_id")
+	if sc, err := h.scope(c, cl, a); err != nil {
+		return err
+	} else if !sc.has(folder) {
+		return web.ErrNotFound
+	}
 	vis := c.R.PostFormValue("visibility")
 	var parts []*multipart.FileHeader
 	if c.R.MultipartForm != nil {
@@ -417,6 +590,9 @@ func (h Files) show(c *web.Ctx, status int, errs validation.Errors, message stri
 	if err != nil {
 		return err
 	}
+	if err := h.fileWithin(c, cl, a, c.Param("file")); err != nil {
+		return err
+	}
 	ctx := c.Context()
 	f, err := cl.File(ctx, a.PublicID, c.Param("file"))
 	if errors.Is(err, filesapi.ErrNotFound) {
@@ -435,6 +611,16 @@ func (h Files) show(c *web.Ctx, status int, errs validation.Errors, message stri
 	if err != nil {
 		return h.unavailable(c, a, err)
 	}
+	sc, err := h.scope(c, cl, a)
+	if err != nil {
+		return err
+	}
+	if sc != nil {
+		all = sc.folders
+		for len(path) > 0 && !sc.has(path[0].ID) {
+			path = path[1:]
+		}
+	}
 	versions, err := cl.Versions(ctx, a.PublicID, f.ID)
 	if err != nil {
 		return h.unavailable(c, a, err)
@@ -442,7 +628,8 @@ func (h Files) show(c *web.Ctx, status int, errs validation.Errors, message stri
 	data := map[string]any{
 		"Application": a, "URL": filesURL(a), "File": f, "Path": path,
 		"Moves": folderOptions(all, ""), "Errors": errs, "Message": message,
-		"Self": fileURL(a, f.ID), "Done": doneNotice(c.Query("done")),
+		"Narrowed": sc != nil,
+		"Self":     fileURL(a, f.ID), "Done": doneNotice(c.Query("done")),
 		"Versions": versions, "MaxUpload": cl.MaxUpload(), "CSRFToken": auth.CSRFToken(c),
 		"API": filesURL(a) + "/api", "UploadWords": uploadWords(locale.Detect(c.R)),
 	}
@@ -468,6 +655,9 @@ func (h Files) Update(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
+	if err := h.fileWithin(c, cl, a, c.Param("file")); err != nil {
+		return err
+	}
 	p := filesapi.FilePatch{}
 	if name := strings.TrimSpace(c.R.PostFormValue("name")); name != "" {
 		p.Name = &name
@@ -475,6 +665,11 @@ func (h Files) Update(c *web.Ctx) error {
 	if to := c.R.PostFormValue("move_to"); to != "" {
 		if to == "root" {
 			to = ""
+		}
+		if sc, err := h.scope(c, cl, a); err != nil {
+			return err
+		} else if !sc.has(to) {
+			return web.ErrNotFound // not out of the folders one has
 		}
 		p.FolderID = &to
 	}
@@ -491,6 +686,9 @@ func (h Files) Update(c *web.Ctx) error {
 	if err != nil {
 		return h.unavailable(c, a, err)
 	}
+	if c.R.PostFormValue("to") == "list" {
+		return c.Redirect(http.StatusSeeOther, back(a, c.R.PostFormValue("open"), "saved"))
+	}
 	return c.Redirect(http.StatusSeeOther, fileURL(a, f.ID)+"?done=saved")
 }
 
@@ -498,6 +696,9 @@ func (h Files) Update(c *web.Ctx) error {
 func (h Files) Delete(c *web.Ctx) error {
 	cl, a, err := h.current(c)
 	if err != nil {
+		return err
+	}
+	if err := h.fileWithin(c, cl, a, c.Param("file")); err != nil {
 		return err
 	}
 	ctx := c.Context()
@@ -524,6 +725,9 @@ func (h Files) Delete(c *web.Ctx) error {
 func (h Files) Replace(c *web.Ctx) error {
 	cl, a, err := h.current(c)
 	if err != nil {
+		return err
+	}
+	if err := h.fileWithin(c, cl, a, c.Param("file")); err != nil {
 		return err
 	}
 	if c.R.MultipartForm == nil {
@@ -574,6 +778,9 @@ func (h Files) OpenVersion(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
+	if err := h.fileWithin(c, cl, a, c.Param("file")); err != nil {
+		return err
+	}
 	n, err := versionParam(c)
 	if err != nil {
 		return err
@@ -594,6 +801,9 @@ func (h Files) OpenVersion(c *web.Ctx) error {
 func (h Files) RestoreVersion(c *web.Ctx) error {
 	cl, a, err := h.current(c)
 	if err != nil {
+		return err
+	}
+	if err := h.fileWithin(c, cl, a, c.Param("file")); err != nil {
 		return err
 	}
 	n, err := versionParam(c)
@@ -620,6 +830,9 @@ func (h Files) DeleteVersion(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
+	if err := h.fileWithin(c, cl, a, c.Param("file")); err != nil {
+		return err
+	}
 	n, err := versionParam(c)
 	if err != nil {
 		return err
@@ -640,6 +853,9 @@ func (h Files) DeleteVersion(c *web.Ctx) error {
 func (h Files) Open(c *web.Ctx) error {
 	cl, a, err := h.current(c)
 	if err != nil {
+		return err
+	}
+	if err := h.fileWithin(c, cl, a, c.Param("file")); err != nil {
 		return err
 	}
 	link, err := cl.URL(c.Context(), a.PublicID, c.Param("file"), c.Query("download") == "1")
@@ -669,6 +885,18 @@ func (h Files) API(c *web.Ctx) error {
 	path := c.Param("path")
 	if !filesapi.Allowed(c.R.Method, path) {
 		return web.ErrNotFound
+	}
+	sc, err := h.scope(c, cl, a)
+	if err != nil {
+		return err
+	}
+	if sc != nil {
+		if !h.apiWithin(c, cl, a, sc, path) {
+			c.W.Header().Set("X-Luna-Denied", "scope")
+			return web.ErrNotFound
+		}
+	} else if c.R.Method == http.MethodPost && path == "uploads" {
+		h.intoAssets(c, cl, a)
 	}
 	if err := cl.Forward(c.W, c.R, a.PublicID, path); err != nil {
 		var tooBig *http.MaxBytesError

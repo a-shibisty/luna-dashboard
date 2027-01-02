@@ -28,8 +28,20 @@ type FieldInput struct {
 	URL     string // image, link
 	Alt     string // image
 	Label   string // link
-	Items   []ItemInput
-	Error   string
+	// FileName is a file's name (file). Pictures are a gallery's, the last
+	// one empty for a new picture.
+	FileName string
+	Pictures []PictureInput
+	Items    []ItemInput
+	Error    string
+}
+
+// PictureInput is one picture of a gallery field.
+type PictureInput struct {
+	Index    int
+	Name, ID string // "v.photos.0", "f-v-photos-0"
+	URL, Alt string
+	New      bool
 }
 
 // ItemInput is one item of a list field; the last one is empty, for a new item.
@@ -61,6 +73,18 @@ func fieldInputs(fields []pagesapi.Field, values map[string]json.RawMessage, err
 			in.Checked = json.Unmarshal(raw, &b) == nil && b
 		case "image":
 			in.URL, in.Alt = pair(raw, "alt")
+		case "file":
+			in.URL, in.FileName = pair(raw, "name")
+		case "gallery":
+			var list []json.RawMessage
+			_ = json.Unmarshal(raw, &list)
+			for i, x := range list {
+				p := PictureInput{Index: i, Name: name + "." + strconv.Itoa(i), ID: in.ID + "-" + strconv.Itoa(i)}
+				p.URL, p.Alt = pair(x, "alt")
+				in.Pictures = append(in.Pictures, p)
+			}
+			n := len(list)
+			in.Pictures = append(in.Pictures, PictureInput{Index: n, Name: name + "." + strconv.Itoa(n), ID: in.ID + "-" + strconv.Itoa(n), New: true})
 		case "link":
 			in.URL, in.Label = pair(raw, "label")
 		case "date":
@@ -168,6 +192,53 @@ func formValues(fields []pagesapi.Field, form url.Values, prefix string) (map[st
 				v["title"] = s // grapesjs-storage 1.x reads a link's text as title
 			}
 			values[f.Name] = marshal(v)
+		case "file":
+			u, n := strings.TrimSpace(get(name+".url")), strings.TrimSpace(get(name+".name"))
+			if u == "" {
+				values[f.Name] = null
+				continue
+			}
+			if !imageAddress(u) {
+				errs = add(errs, errKey(name), "Give an address that starts with https:// or /.")
+			}
+			v := map[string]string{"url": u}
+			if n != "" {
+				v["name"] = n
+			}
+			values[f.Name] = marshal(v)
+		case "gallery":
+			// The pictures in the form's order; an empty or ticked one is dropped.
+			seen := map[int]bool{}
+			for k := range form {
+				if rest, ok := strings.CutPrefix(k, name+"."); ok {
+					idx, _, _ := strings.Cut(rest, ".")
+					if i, err := strconv.Atoi(idx); err == nil && i >= 0 && i < 500 {
+						seen[i] = true
+					}
+				}
+			}
+			order := make([]int, 0, len(seen))
+			for i := range seen {
+				order = append(order, i)
+			}
+			sort.Ints(order)
+			list := []map[string]string{}
+			for _, i := range order {
+				p := name + "." + strconv.Itoa(i)
+				u := strings.TrimSpace(get(p + ".url"))
+				if u == "" || get(p+".remove") != "" {
+					continue
+				}
+				if !imageAddress(u) {
+					errs = add(errs, errKey(name), "Give an address that starts with https:// or /.")
+				}
+				list = append(list, map[string]string{"url": u, "alt": strings.TrimSpace(get(p + ".alt"))})
+			}
+			if len(list) == 0 {
+				values[f.Name] = null
+				continue
+			}
+			values[f.Name] = marshal(list)
 		case "select":
 			s := get(name)
 			if s == "" {

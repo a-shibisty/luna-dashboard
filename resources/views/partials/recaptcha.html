@@ -1,0 +1,29 @@
+{{/* reCAPTCHA of a public form, inside the <form>: {{template "recaptcha" (dict "R" .Recaptcha "Action" "login" "Errors" .Errors "L" .L)}}.
+     Nothing when the site has no keys. v2 is the checkbox; v3 asks Google for an answer when the form is sent. */}}
+{{define "recaptcha"}}{{with .R}}
+{{if eq .Version "v2"}}
+<div class="g-recaptcha" data-sitekey="{{.Key}}"></div>
+<script src="https://www.google.com/recaptcha/api.js?hl={{.Lang}}" async defer></script>
+{{else}}
+<input type="hidden" name="g-recaptcha-response">
+<script src="https://www.google.com/recaptcha/api.js?render={{.Key}}&amp;hl={{.Lang}}"></script>
+<script>
+(function () {
+  var form = document.currentScript.closest('form'), key = {{.Key}}, action = {{$.Action}};
+  form.addEventListener('submit', function (e) {
+    if (form.dataset.human || typeof grecaptcha === 'undefined') return; // the server says what is missing
+    e.preventDefault();
+    grecaptcha.ready(function () {
+      grecaptcha.execute(key, { action: action }).then(function (answer) {
+        form.querySelector('[name="g-recaptcha-response"]').value = answer;
+        form.dataset.human = '1';
+        form.submit();
+      }, function () { form.dataset.human = '1'; form.submit(); });
+    });
+  });
+})();
+</script>
+<p class="muted">{{$.L.H "This form is protected by reCAPTCHA: Google's <a href=\"https://policies.google.com/privacy\" target=\"_blank\" rel=\"noopener\">Privacy Policy</a> and <a href=\"https://policies.google.com/terms\" target=\"_blank\" rel=\"noopener\">Terms of Service</a> apply."}}</p>
+{{end}}
+{{with $.Errors}}{{template "error" index . "recaptcha"}}{{end}}
+{{end}}{{end}}
