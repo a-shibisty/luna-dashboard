@@ -9,7 +9,7 @@
     <h1>{{.Doc.Title}}</h1>
     <p class="lede">{{.Doc.Description}}</p>
     {{.Body}}
-    <nav class="pager" aria-label="{{.L.T "Next and previous guides"}}">
+    <nav class="doc-pager" aria-label="{{.L.T "Next and previous guides"}}">
       {{with .Prev}}<a href="{{lp $.Lang "/docs/"}}{{.Slug}}"><small>← {{$.L.T "Previous"}}</small>{{.Title}}</a>{{end}}
       {{with .Next}}<a class="next" href="{{lp $.Lang "/docs/"}}{{.Slug}}"><small>{{$.L.T "Next"}} →</small>{{.Title}}</a>{{end}}
     </nav>

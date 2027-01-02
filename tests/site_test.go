@@ -41,6 +41,8 @@ func TestPublicSite(t *testing.T) {
 		`<a class="dark" href="/assets/site/architecture.en.dark.svg" target="_blank" rel="noopener"><img src="/assets/site/architecture.en.dark.svg"`, `[data-theme="dark"] .prose figure.shot a.light { display: none; }`, `loading="lazy"`, "<figcaption>")
 	apptest.New(t, app).Get("/ru/docs/scripting").AssertOK().AssertSee("Скриптинг", `src="/assets/site/shot-script.ru.webp"`)
 	apptest.New(t, app).Get("/ua/docs/vault").AssertOK().AssertSee("Сховище", `src="/assets/site/shot-vault.uk.webp"`)
+	// The links to the next and the previous guide have a class of their own: "pager" is the lists' (round arrow buttons).
+	c.Get("/docs/luna-studio").AssertOK().AssertSee(`<nav class="doc-pager"`, `.doc-pager a { display: block;`, "Scripting").AssertDontSee(`<nav class="pager"`)
 	c.Get("/assets/site/architecture.en.svg").AssertOK().AssertHeader("Content-Type", "image/svg+xml").AssertHeader("X-Content-Type-Options", "nosniff").AssertSee("<svg", "luna-vault")
 	c.Get("/assets/site/shot-files.en.webp").AssertOK().AssertHeader("Content-Type", "image/webp")
 	c.Get("/assets/site/shot-files.en.dark.webp").AssertOK().AssertHeader("Content-Type", "image/webp")
